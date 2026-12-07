@@ -1,4 +1,4 @@
-import Fastify, { FastifyInstance } from 'fastify'
+import Fastify, { FastifyBaseLogger, FastifyInstance } from 'fastify'
 import fastifyRateLimit from '@fastify/rate-limit'
 import Redis from 'ioredis'
 import { sql } from 'drizzle-orm'
@@ -51,7 +51,9 @@ export async function createServer(options: ServerOptions): Promise<FastifyInsta
       serviceName: 'maritaca-api',
       level: logLevel,
     }))
-  const server = Fastify({ logger: logger as any, trustProxy: true })
+  // Fastify 5: instância de logger pronta vai em `loggerInstance`; `logger` só
+  // aceita configuração (objeto/boolean) e recusa uma instância no boot.
+  const server = Fastify({ loggerInstance: logger as FastifyBaseLogger, trustProxy: true })
 
   // Register environment variables
   await server.register(import('@fastify/env'), {
@@ -86,7 +88,7 @@ export async function createServer(options: ServerOptions): Promise<FastifyInsta
   server.decorate('queue', queue)
 
   // Decorate request with projectId so it propagates in encapsulated contexts (e.g. prefix /v1)
-  server.decorateRequest('projectId', null)
+  server.decorateRequest('projectId', undefined)
   server.decorateRequest('apiKey', undefined)
 
   // Add auth hook on root so it runs for all requests (including routes in sibling plugins)
