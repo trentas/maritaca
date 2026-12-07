@@ -34,7 +34,7 @@
     "pino": "^10.4.0",
     "pino-opentelemetry-transport": "^5.0.0",
     "postgres": "^3.4.9",
-    "zod": "^3.23.0"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@opentelemetry/sdk-metrics": "^3.1.2",

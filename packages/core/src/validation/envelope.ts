@@ -160,7 +160,7 @@ export const channelOverridesSchema = z.object({
   whatsapp: z
     .object({
       contentSid: z.string().optional(),
-      contentVariables: z.record(z.string()).optional(),
+      contentVariables: z.record(z.string(), z.string()).optional(),
       mediaUrl: z.string().url().optional(),
     })
     .optional(),
@@ -168,7 +168,7 @@ export const channelOverridesSchema = z.object({
     .object({
       badge: z.number().int().min(0).optional(),
       sound: z.string().optional(),
-      data: z.record(z.any()).optional(),
+      data: z.record(z.string(), z.any()).optional(),
       ttl: z.number().int().min(0).optional(),
     })
     .optional(),
@@ -190,7 +190,7 @@ export const channelOverridesSchema = z.object({
           })
         )
         .optional(),
-      data: z.record(z.any()).optional(),
+      data: z.record(z.string(), z.any()).optional(),
       ttl: z.number().int().min(0).optional(),
       urgency: z.enum(['very-low', 'low', 'normal', 'high']).optional(),
     })
@@ -220,7 +220,7 @@ export const envelopeSchema = z.object({
     .array(channelSchema)
     .min(1, 'At least one channel is required'),
   payload: payloadSchema,
-  metadata: z.record(z.any()).optional(),
+  metadata: z.record(z.string(), z.any()).optional(),
   overrides: channelOverridesSchema.optional(),
   scheduleAt: z.coerce.date().optional(),
   priority: messagePrioritySchema.optional(),
