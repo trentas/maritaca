@@ -17,8 +17,8 @@ Please read and follow our [Code of Conduct](./CODE_OF_CONDUCT.md).
 
 ### Prerequisites
 
-- Node.js 22 LTS
-- pnpm 8+
+- Node.js 26 LTS
+- pnpm 11+
 - Docker and Docker Compose
 
 ### Setup
