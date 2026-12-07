@@ -9,7 +9,7 @@
  * mesmo silêncio que aparece hoje nas métricas.
  *
  * Este módulo é importado pelo `instrumentation.ts`, que roda antes de qualquer
- * código de aplicação. Por isso ele não importa `@maritaca/core`: puxar o
+ * código de aplicação (via `node --import`). Por isso ele não importa `@maritaca/core`: puxar o
  * barrel do core aqui faria o módulo de métricas ser avaliado antes do
  * `sdk.start()`. Daí o logger mínimo abaixo em vez do pino.
  */
@@ -130,4 +130,24 @@ export function setupOtelDiagLogging(serviceName: string): void {
 export function metricExportIntervalMillis(raw = process.env.OTEL_METRIC_EXPORT_INTERVAL): number {
   const parsed = Number.parseInt((raw ?? '').trim(), 10)
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 60_000
+}
+
+/**
+ * Marca de que a instrumentação rodou via `node --import`, antes da app.
+ *
+ * O SDK precisa subir antes de qualquer módulo instrumentado (http, ioredis,
+ * bullmq) ser carregado. Importar `./instrumentation.js` do topo do index.ts
+ * não garante isso: o tsup junta tudo num arquivo só e iça os imports para o
+ * topo, então os módulos já estavam carregados quando o `sdk.start()` rodava.
+ * O resultado era nenhum span automático, sem nenhum erro (#80). O entrypoint
+ * confere esta marca e avisa quando o processo sobe sem o `--import`.
+ */
+const PRELOADED = Symbol.for('maritaca.otel.preloaded')
+
+export function markOtelPreloaded(): void {
+  ;(globalThis as Record<symbol, unknown>)[PRELOADED] = true
+}
+
+export function isOtelPreloaded(): boolean {
+  return (globalThis as Record<symbol, unknown>)[PRELOADED] === true
 }

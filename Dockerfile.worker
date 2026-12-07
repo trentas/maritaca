@@ -48,4 +48,6 @@ COPY --from=base /app/packages/worker/node_modules ./packages/worker/node_module
 # Set working directory to Worker package
 WORKDIR /app/packages/worker
 
-CMD ["node", "dist/index.js"]
+# --import: o SDK do OpenTelemetry sobe antes de a app carregar http, ioredis
+# e bullmq. Sem isso não sai nenhum span automático (#80).
+CMD ["node", "--import", "./dist/instrumentation.js", "dist/index.js"]

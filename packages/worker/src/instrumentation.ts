@@ -1,6 +1,8 @@
 /**
  * OpenTelemetry instrumentation for maritaca-worker.
- * Must be loaded before any other application code (see index.ts).
+ * Carregada pelo node antes da app: `node --import ./dist/instrumentation.js dist/index.js`
+ * (Dockerfile e script `start`). Não importe este arquivo do index.ts: no bundle,
+ * os módulos da app já estariam carregados quando o SDK subisse (#80).
  *
  * Sampling Configuration:
  * - OTEL_TRACES_SAMPLER: Sampler type (always_on, always_off, traceidratio, parentbased_always_on, parentbased_always_off, parentbased_traceidratio)
@@ -16,14 +18,30 @@ import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics'
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http'
 import { IORedisInstrumentation } from '@opentelemetry/instrumentation-ioredis'
 import { BullMQInstrumentation } from '@appsignal/opentelemetry-instrumentation-bullmq'
-import { PgInstrumentation } from '@opentelemetry/instrumentation-pg'
 import { RuntimeNodeInstrumentation } from '@opentelemetry/instrumentation-runtime-node'
-import { setupOtelDiagLogging, metricExportIntervalMillis } from './otel-diag.js'
+import { register as registerEsmHooks } from 'import-in-the-middle/register-hooks.mjs'
+import { setupOtelDiagLogging, metricExportIntervalMillis, markOtelPreloaded } from './otel-diag.js'
 
 const serviceName = process.env.OTEL_SERVICE_NAME || 'maritaca-worker'
 
 // Antes de qualquer coisa: sem isto, falha de export é engolida em silêncio.
 setupOtelDiagLogging(serviceName)
+
+/**
+ * Módulos que as instrumentações abaixo alteram.
+ *
+ * A app é ESM, e um `import` ESM não passa pelo hook de `require` que as
+ * instrumentações usam: sem o hook do import-in-the-middle, `import Redis from
+ * 'ioredis'` recebe o módulo sem patch, mesmo com o SDK já de pé. A lista limita
+ * a interceptação a esses módulos, e o resto do grafo carrega sem passar pelo
+ * hook. Instrumentação nova significa módulo novo aqui e no
+ * `scripts/check-otel-preload.mjs`, que roda no CI sobre o artefato buildado.
+ */
+const INSTRUMENTED_MODULES = ['http', 'https', 'ioredis', 'bullmq']
+
+// Síncrono, na thread da app (module.registerHooks). O `module.register()`
+// assíncrono está deprecado no Node 26 (DEP0205).
+registerEsmHooks({ include: INSTRUMENTED_MODULES })
 
 const resource = resourceFromAttributes({
   'service.name': serviceName,
@@ -55,9 +73,9 @@ const sdk = new NodeSDK({
     new BullMQInstrumentation({
       useProducerSpanAsConsumerParent: true,
     }),
-    new PgInstrumentation({
-      enhancedDatabaseReporting: true,
-    }),
+    // Sem instrumentação de banco: o driver é o postgres.js, que não tem
+    // instrumentação oficial. A PgInstrumentation que estava aqui cobria o `pg`,
+    // que o projeto nem instala.
     // Event loop lag, GC e heap do V8. CPU/memória/rede do container já vêm do
     // docker_stats do otelcol do host; isto aqui é o que só o processo sabe.
     new RuntimeNodeInstrumentation(),
@@ -79,3 +97,4 @@ process.on('SIGTERM', shutdown)
 process.on('SIGINT', shutdown)
 
 await start()
+markOtelPreloaded()
