@@ -104,7 +104,7 @@ JSON object validated by the core schema (Zod). Main fields:
 
 **Errors**
 
-- `400`: invalid body — `error: "Validation Error"`, `message: "Invalid envelope format"`, `details` with Zod errors.
+- `400`: invalid body — `error: "Validation Error"`, `message: "Invalid envelope format"`, `details`: one entry per problem, `{ "path": ["recipient", "email"], "code": "invalid_format", "message": "Invalid email address" }`. Only `path`, `code` and `message` are part of the contract; `code` and `message` come from the validator and may change wording between releases, so match on `path`.
 - `401`: not authenticated or project not identified.
 - `429`: rate limit exceeded (see Rate limiting).
 - `500`: internal error — `error: "Internal Server Error"`, `message: "Failed to create message"`. In development, the response may include a `detail` field with the underlying error (e.g. database or Redis connection failure). Check API logs and ensure PostgreSQL and Redis are running and reachable (`DATABASE_URL`, `REDIS_URL`); you can use `GET /health` to verify connectivity.

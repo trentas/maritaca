@@ -6,7 +6,16 @@ import { fetchResendLastEvent } from '../services/resend.js'
 import { validateEnvelope, events, attempts } from '@maritaca/core'
 import { createId } from '@paralleldrive/cuid2'
 
-function isZodError(error: unknown): error is { name: 'ZodError'; errors: unknown } {
+interface ValidationIssue {
+  path: PropertyKey[]
+  code: string
+  message: string
+}
+
+// Checa por nome, não por instanceof: o ZodError vem do zod do @maritaca/core.
+// No zod 4 a lista de problemas fica em `issues`; o alias `errors` do zod 3 não
+// existe mais (com ele a resposta saía sem `details`).
+function isZodError(error: unknown): error is { name: 'ZodError'; issues: ValidationIssue[] } {
   return (
     error !== null &&
     typeof error === 'object' &&
@@ -81,7 +90,9 @@ export const messageRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.code(400).send({
           error: 'Validation Error',
           message: 'Invalid envelope format',
-          details: error.errors,
+          // Só path/code/message: é o contrato da API. O issue cru do zod muda de
+          // forma entre majors e, no 4, carrega até a regex de validação.
+          details: error.issues.map(({ path, code, message }) => ({ path, code, message })),
         })
       }
 
