@@ -55,4 +55,6 @@ WORKDIR /app/packages/api
 
 EXPOSE 7377
 
-CMD ["node", "dist/index.js"]
+# --import: o SDK do OpenTelemetry sobe antes de a app carregar http, ioredis
+# e bullmq. Sem isso não sai nenhum span automático (#80).
+CMD ["node", "--import", "./dist/instrumentation.js", "dist/index.js"]

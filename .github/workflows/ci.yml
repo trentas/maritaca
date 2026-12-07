@@ -57,6 +57,18 @@ jobs:
       - name: Build
         run: pnpm build
 
+      # Confere no artefato buildado que a instrumentação do OpenTelemetry
+      # alcança http, ioredis e bullmq (#80). Não usa rede: só verifica se o
+      # patch aconteceu.
+      - name: Check OpenTelemetry preload
+        run: pnpm --filter @maritaca/api --filter @maritaca/worker run check:otel
+        env:
+          # console e não none: com none o NodeSDK nem inicializa. O check não
+          # faz chamadas, então nada é impresso.
+          OTEL_TRACES_EXPORTER: console
+          OTEL_METRICS_EXPORTER: none
+          OTEL_LOGS_EXPORTER: none
+
   docker-build:
     name: docker build (no push)
     runs-on: ubuntu-latest

@@ -174,12 +174,40 @@ OTEL_EXPORTER_OTLP_INSECURE=true
 
 Replace `<otlp-collector-service-name>` with the OTEL Collector service name from your collector's `docker-compose` (e.g. `otel-collector` or `<your-platform>-otel-collector`).
 
+### 2.4. Startup: the instrumentation is preloaded
+
+Both services start with the SDK preloaded, before any application code:
+
+```bash
+node --import ./dist/instrumentation.js dist/index.js
+```
+
+This is the `CMD` of `Dockerfile.api` and `Dockerfile.worker` and the `start`
+script of each package. Do not import `instrumentation.ts` from `index.ts`
+instead: tsup bundles each service into a single file and hoists every import to
+the top, so `http`, `ioredis` and `bullmq` would already be loaded when the SDK
+starts, and none of them would be instrumented. Nothing fails in that case; the
+automatic spans are simply missing (#80).
+
+The app is ESM, and an ESM `import` does not go through the `require` hook the
+instrumentations rely on. `instrumentation.ts` therefore also registers the
+`import-in-the-middle` loader hook (synchronous, via `module.registerHooks`),
+limited to the modules in `INSTRUMENTED_MODULES`. A new instrumentation needs
+its module added to that list.
+
+Two guards:
+
+- If a service starts without the preload, it logs
+  `OpenTelemetry instrumentation was not preloaded` at boot.
+- CI runs `pnpm check:otel` on the built artifact of each service. It fails if
+  `http`, `https`, `ioredis` or `bullmq` was not patched.
+
 ---
 
 ## 3. What gets exported
 
-- **Traces:** API HTTP requests, BullMQ jobs (enqueue and process), Redis operations, PostgreSQL queries, and outbound HTTP (e.g. Slack). Services: `maritaca-api`, `maritaca-worker`.
-- **Metrics:** HTTP, Redis and PostgreSQL metrics from the instrumentations; Node.js runtime metrics (`nodejs.eventloop.*`, `v8js.*`) from `@opentelemetry/instrumentation-runtime-node`; plus custom business metrics (see below). Container CPU, memory and network are **not** exported by the app — those come from the host collector's `docker_stats`, so the runtime instrumentation covers only what the process itself can see: event loop lag, GC and heap.
+- **Traces:** API HTTP requests, BullMQ jobs (enqueue and process), Redis operations, and outbound HTTP (e.g. Slack). Services: `maritaca-api`, `maritaca-worker`. There are **no database spans**: the driver is postgres.js, which has no OpenTelemetry instrumentation. Healthcheck requests (`/health*`) are not traced.
+- **Metrics:** HTTP metrics from the instrumentations; Node.js runtime metrics (`nodejs.eventloop.*`, `v8js.*`) from `@opentelemetry/instrumentation-runtime-node`; plus custom business metrics (see below). Container CPU, memory and network are **not** exported by the app — those come from the host collector's `docker_stats`, so the runtime instrumentation covers only what the process itself can see: event loop lag, GC and heap.
 - **Logs:** Pino logs (API and worker) with `traceId`/`spanId` when a span is active, so you can link logs to traces in your observability platform.
 
 ---
@@ -512,6 +540,17 @@ Two things that are **not** symptoms of a broken pipeline:
   report on every cycle, including `0`.
 - **`system.*` metrics are absent by design.** Container CPU, memory and network
   come from the host collector's `docker_stats`, not from the app.
+
+### Only manual spans appear (no HTTP, Redis or BullMQ spans)
+
+If the backend shows `processMessageJob` or `slack.send` but no HTTP server or
+client spans, no Redis spans and no BullMQ spans, the process was started
+without the preload (section 2.4). Look for
+`OpenTelemetry instrumentation was not preloaded` in the boot logs, and check
+that nothing (a compose `command:`, an orchestrator) overrides the image `CMD`.
+
+Redis spans are only created inside another span (a request or a job), so a
+Redis command issued on its own does not produce a span.
 
 ### Testing connectivity
 

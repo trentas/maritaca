@@ -1,7 +1,9 @@
 import { defineConfig } from 'tsup'
 
 export default defineConfig({
-  entry: ['src/index.ts'],
+  // A instrumentação sai num arquivo próprio para o node carregá-la com
+  // --import antes da app (ver src/instrumentation.ts).
+  entry: ['src/index.ts', 'src/instrumentation.ts'],
   format: ['esm'],
   dts: false,
   splitting: false,

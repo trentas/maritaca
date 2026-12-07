@@ -1,23 +1,23 @@
-import { config as loadEnv } from 'dotenv'
-import { fileURLToPath } from 'url'
-import path from 'path'
-
-// Load .env from repo root (monorepo) or cwd so PORT, HOST, LOG_LEVEL, etc. are applied.
-// override: true so .env wins over existing env vars (e.g. LOG_LEVEL=debug in .env overrides shell).
-// quiet: true suppresses dotenv 17's startup banner so it does not pollute the structured logs.
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const envPath = path.resolve(__dirname, '../../.env')
-loadEnv({ path: envPath, override: true, quiet: true })
-loadEnv({ override: true, quiet: true }) // also .env in cwd
-
-import './instrumentation.js'
+// Primeiro import: o .env precisa estar carregado antes de qualquer leitura de env.
+import './load-env.js'
 import { startServer } from './server.js'
 import { createLogger } from '@maritaca/core'
+import { isOtelPreloaded } from './otel-diag.js'
 
 const logger = await createLogger({
   serviceName: 'maritaca-api',
   level: (process.env.LOG_LEVEL || 'info').toLowerCase(),
 })
+
+// A instrumentação entra por `node --import` (ver instrumentation.ts). Sem ela o
+// processo roda normalmente, mas sem nenhum span automático, e isso não aparece
+// em lugar nenhum. Daí o aviso.
+if (!isOtelPreloaded()) {
+  logger.warn(
+    'OpenTelemetry instrumentation was not preloaded: no automatic spans for http, ioredis or bullmq. ' +
+      'Start with: node --import ./dist/instrumentation.js dist/index.js',
+  )
+}
 
 const port = parseInt(process.env.PORT || '7377', 10)
 const host = process.env.HOST || '0.0.0.0'

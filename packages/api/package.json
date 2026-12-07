@@ -7,7 +7,8 @@
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
-    "start": "node dist/index.js",
+    "start": "node --import ./dist/instrumentation.js dist/index.js",
+    "check:otel": "node --import ./dist/instrumentation.js scripts/check-otel-preload.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
@@ -24,7 +25,6 @@
     "@opentelemetry/exporter-trace-otlp-http": "^0.302.0",
     "@opentelemetry/instrumentation-http": "^0.302.0",
     "@opentelemetry/instrumentation-ioredis": "^0.74.1",
-    "@opentelemetry/instrumentation-pg": "^0.79.1",
     "@opentelemetry/instrumentation-runtime-node": "^0.39.1",
     "@opentelemetry/resources": "^3.1.2",
     "@opentelemetry/sdk-metrics": "^3.1.2",
@@ -36,6 +36,7 @@
     "dotenv": "^17.4.2",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.8",
+    "import-in-the-middle": "^3.3.3",
     "ioredis": "^5.11.1",
     "svix": "^2.3.0"
   },
