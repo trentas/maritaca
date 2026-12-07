@@ -30,12 +30,11 @@ export function buildRateLimitOptions(config: RateLimitConfig, redis?: Redis): R
     },
     // O plugin LANÇA o que esta função devolve, e o fastify tira o status da
     // resposta do `statusCode` do objeto lançado. Sem ele a resposta sai 500,
-    // não 429, e foi assim até a 1.5.1. O 403 é o do `ban` do plugin (que a
-    // gente não liga hoje); o @fastify/rate-limit 10+ já entrega isso pronto em
-    // `context.statusCode`, mas os tipos da 9 não o declaram.
+    // não 429, e foi assim até a 1.5.1. `context.statusCode` é 429, ou 403
+    // quando o cliente está banido (o `ban` do plugin, que a gente não liga).
     errorResponseBuilder: (_request, context) => {
       return {
-        statusCode: context.ban ? 403 : 429,
+        statusCode: context.statusCode,
         error: 'Too Many Requests',
         message: `Rate limit exceeded. Try again in ${Math.ceil(context.ttl / 1000)} seconds.`,
         retryAfter: Math.ceil(context.ttl / 1000),
