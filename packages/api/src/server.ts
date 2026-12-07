@@ -16,6 +16,7 @@ import { slackIntegrationRoutes } from './routes/integrations/slack.js'
 import { adminApiKeyRoutes } from './routes/admin/api-keys.js'
 import { createAuthOnRequestHandler } from './middleware/auth.js'
 import { createQueue } from './services/queue.js'
+import { buildRateLimitOptions } from './rateLimit.js'
 
 export interface ServerOptions {
   port?: number
@@ -101,41 +102,7 @@ export async function createServer(options: ServerOptions): Promise<FastifyInsta
   rateLimitRedis.on('error', (err) => logger.warn({ err }, 'Rate limit Redis connection error'))
   server.decorate('rateLimitRedis', rateLimitRedis)
 
-  await server.register(fastifyRateLimit, {
-    max: rateLimitConfig.max,
-    timeWindow: rateLimitConfig.timeWindow,
-    redis: rateLimitRedis,
-    // Use projectId as the key for rate limiting (after auth middleware runs)
-    keyGenerator: (request) => {
-      // Use projectId if available (authenticated requests)
-      // Fall back to IP for unauthenticated requests (e.g., before auth fails)
-      return request.projectId || request.ip
-    },
-    // Skip rate limiting for health check and Resend webhook
-    allowList: (request) => {
-      return request.url === '/health' || request.url === '/version' || request.url === '/webhooks/resend' || request.url.startsWith('/v1/integrations/slack/callback')
-    },
-    // Custom error response
-    errorResponseBuilder: (request, context) => {
-      return {
-        error: 'Too Many Requests',
-        message: `Rate limit exceeded. Try again in ${Math.ceil(context.ttl / 1000)} seconds.`,
-        retryAfter: Math.ceil(context.ttl / 1000),
-      }
-    },
-    // Add rate limit headers to responses
-    addHeadersOnExceeding: {
-      'x-ratelimit-limit': true,
-      'x-ratelimit-remaining': true,
-      'x-ratelimit-reset': true,
-    },
-    addHeaders: {
-      'x-ratelimit-limit': true,
-      'x-ratelimit-remaining': true,
-      'x-ratelimit-reset': true,
-      'retry-after': true,
-    },
-  })
+  await server.register(fastifyRateLimit, buildRateLimitOptions(rateLimitConfig, rateLimitRedis))
 
   // Register routes on same server (no prefix encapsulation) so request.projectId from auth is visible
   await server.register(messageRoutes)
