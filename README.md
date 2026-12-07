@@ -60,8 +60,8 @@ Maritaca is built as a monorepo with 4 packages:
 
 ### Prerequisites
 
-- Node.js 22 LTS
-- pnpm 8+
+- Node.js 26 LTS
+- pnpm 11+
 - Docker and Docker Compose
 - PostgreSQL 15+
 - Redis 7+

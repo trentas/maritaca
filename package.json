@@ -5,7 +5,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.0.0",
+    "node": ">=26.0.0",
     "pnpm": ">=11.0.0"
   },
   "scripts": {
@@ -35,8 +35,8 @@
     "@types/node": "^26.6.6",
     "turbo": "^2.11.10",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.9",
+    "vitest": "^4.1.12",
+    "@vitest/coverage-v8": "^4.1.12",
     "vite": "^8.3.5",
     "tsx": "^4.23.15",
     "bcrypt": "^6.0.0",
