@@ -124,4 +124,62 @@ describe('Envelope Validation', () => {
       expect(result.success).toBe(false)
     })
   })
+
+  describe('URLs (#119)', () => {
+    const keys = { p256dh: 'p256dh-key', auth: 'auth-key' }
+    const withWebEndpoint = (endpoint: string) => ({
+      ...validEnvelope,
+      recipient: { web: { endpoint, keys } },
+      channels: ['web'],
+    })
+
+    it.each([
+      'https://fcm.googleapis.com/fcm/send/abc123',
+      'https://updates.push.services.mozilla.com/wpush/v2/gAAAA',
+      'https://web.push.apple.com/QGmS1hTwV',
+      'https://wns2-by3p.notify.windows.com/w/?token=BQYAAA',
+    ])('aceita endpoint de web push de serviço real: %s', (endpoint) => {
+      expect(envelopeSchema.safeParse(withWebEndpoint(endpoint)).success).toBe(true)
+    })
+
+    it.each([
+      'javascript:alert(1)',
+      'mailto:a@b.com',
+      'ftp://example.com/push',
+      'data:text/plain,oi',
+      'http://fcm.googleapis.com/fcm/send/abc',
+      'http://localhost:3000/p',
+      'https://localhost/p',
+      'https://127.0.0.1/p',
+      'https://10.0.0.5/p',
+      'https://[::1]/p',
+      'https://metadata/computeMetadata',
+      'not a url',
+    ])('rejeita endpoint de web push: %s', (endpoint) => {
+      const result = envelopeSchema.safeParse(withWebEndpoint(endpoint))
+      expect(result.success).toBe(false)
+      expect(result.error!.issues[0].path).toEqual(['recipient', 'web', 'endpoint'])
+    })
+
+    const mediaFields = [
+      { name: 'slack.iconUrl', overrides: (url: string) => ({ slack: { iconUrl: url } }) },
+      { name: 'whatsapp.mediaUrl', overrides: (url: string) => ({ whatsapp: { mediaUrl: url } }) },
+      { name: 'web.icon', overrides: (url: string) => ({ web: { icon: url } }) },
+      { name: 'web.badge', overrides: (url: string) => ({ web: { badge: url } }) },
+      { name: 'web.image', overrides: (url: string) => ({ web: { image: url } }) },
+    ]
+
+    describe.each(mediaFields)('$name', ({ overrides }) => {
+      it.each(['https://cdn.example.com/a.png', 'http://cdn.example.com/a.png'])('aceita %s', (url) => {
+        expect(envelopeSchema.safeParse({ ...validEnvelope, overrides: overrides(url) }).success).toBe(true)
+      })
+
+      it.each(['javascript:alert(1)', 'data:image/png;base64,iVBORw0KGgo=', 'mailto:a@b.com', 'ftp://example.com/a.png'])(
+        'rejeita %s',
+        (url) => {
+          expect(envelopeSchema.safeParse({ ...validEnvelope, overrides: overrides(url) }).success).toBe(false)
+        },
+      )
+    })
+  })
 })

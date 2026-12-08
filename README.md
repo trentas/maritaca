@@ -377,7 +377,7 @@ Create and send a notification.
     "whatsapp": { "contentSid": "HX...", "mediaUrl": "https://..." },
     "telegram": { "parseMode": "HTML", "disableNotification": false },
     "push": { "badge": 1, "sound": "default", "ttl": 3600 },
-    "web": { "icon": "/icon.png", "urgency": "high", "actions": [] }
+    "web": { "icon": "https://example.com/icon.png", "urgency": "high", "actions": [] }
   },
   "priority": "high",
   "scheduleAt": "2024-01-15T10:00:00Z"

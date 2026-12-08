@@ -70,7 +70,7 @@ JSON object validated by the core schema (Zod). Main fields:
 - **WhatsApp**: `recipient.whatsapp.phoneNumber` (E.164).
 - **Telegram**: `recipient.telegram.chatId` (string or number); `username` optional.
 - **Push (mobile)**: `recipient.push` — either `endpointArn` or `deviceToken` + `platform` (`APNS`, `APNS_SANDBOX`, `GCM`).
-- **Web Push**: `recipient.web` — `endpoint` (URL), `keys.p256dh`, `keys.auth`; `expirationTime` optional.
+- **Web Push**: `recipient.web` — `endpoint`, `keys.p256dh`, `keys.auth`; `expirationTime` optional. `endpoint` is the subscription URL from the browser's push service: it must be `https:` on a domain name (e.g. `https://fcm.googleapis.com/...`); `http:`, `localhost` and IP addresses are rejected.
 
 **Payload**
 
@@ -91,6 +91,8 @@ JSON object validated by the core schema (Zod). Main fields:
 - **push**: `badge`, `sound`, `data`, `ttl`.
 - **web**: `icon`, `badge`, `image`, `tag`, `renotify`, `requireInteraction`, `vibrate`, `actions`, `data`, `ttl`, `urgency` (`very-low` \| `low` \| `normal` \| `high`).
 - **telegram**: `parseMode` (`HTML` \| `MarkdownV2`), `disableNotification`, `replyToMessageId`.
+
+URL fields (`slack.iconUrl`, `whatsapp.mediaUrl`, `web.icon`, `web.badge`, `web.image`) must be absolute `http:` or `https:` URLs; other schemes (`javascript:`, `data:`, `mailto:`…) are rejected.
 
 **Success response**: `201 Created`
 
