@@ -149,14 +149,56 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
-      # Tailscale por curl, não pela action: mesmo padrão do deploy-app.yml do
-      # infra. timeout curto porque `tailscale up` com authkey recusada não
-      # falha — fica pendurado esperando login interativo e queima o job.
+      # Mesmo padrão do deploy-app.yml do sunnysystems/infra: Tailscale pelo
+      # repositório APT (o `install.sh` quebra quando o runner troca de versão
+      # do Ubuntu antes do script ser atualizado), com `apt-get update` escopado
+      # só ao list do Tailscale para um repo alheio quebrado na imagem do runner
+      # não derrubar o deploy.
+      #
+      # TS_CI_AUTHKEY é o segredo de um OAuth client do Tailscale (escopo
+      # `auth_keys`, tag `tag:ci`), que não vence: cada run gera na hora uma
+      # chave efêmera e pré-aprovada. Sem o `--advertise-tags` o client não
+      # emite a chave. Até a v1.6.0 era uma authkey de 90 dias plantada em
+      # 2026-08-09; ela venceu e o deploy da v1.6.0 (run 47933052191) caiu com
+      # `invalid key: API key does not exist`. A frota em sunnysystems migrou
+      # para o OAuth client em 2026-10-20 como secret de org, mas este repo
+      # mora no namespace pessoal, onde secret de org não chega. Aqui o secret
+      # vive no environment `production` (não no repo) e vem de um OAuth client
+      # só da maritaca ("CI deploy maritaca" no console do Tailscale), para
+      # poder ser revogado sem derrubar a frota.
+      #
+      # A chave vai por env, não interpolada no comando: secret ausente vira
+      # `--authkey ""`, que o tailscale ignora em silêncio e fica pendurado no
+      # login interativo. Assim dá para falhar cedo com mensagem clara. O
+      # timeout curto cobre o mesmo pendurão quando a chave é recusada.
       - name: Entrar na tailnet
         timeout-minutes: 3
+        env:
+          TS_CI_AUTHKEY: ${{ secrets.TS_CI_AUTHKEY }}
         run: |
-          curl -fsSL https://tailscale.com/install.sh | sh
-          sudo tailscale up --authkey "${{ secrets.TS_CI_AUTHKEY }}" \
+          set -euo pipefail
+          if [ -z "$TS_CI_AUTHKEY" ]; then
+            echo "::error::secret TS_CI_AUTHKEY vazio ou ausente"
+            exit 1
+          fi
+          case "$TS_CI_AUTHKEY" in
+            tskey-client-*) ;;
+            *) echo "::error::TS_CI_AUTHKEY não é segredo de OAuth client (tskey-client-...)"; exit 1 ;;
+          esac
+          . /etc/os-release
+          CODENAME="${VERSION_CODENAME:?sem VERSION_CODENAME em /etc/os-release}"
+          echo "runner: $PRETTY_NAME (codename $CODENAME)"
+          curl -fsSL "https://pkgs.tailscale.com/stable/ubuntu/${CODENAME}.noarmor.gpg" \
+            | sudo tee /usr/share/keyrings/tailscale-archive-keyring.gpg >/dev/null
+          curl -fsSL "https://pkgs.tailscale.com/stable/ubuntu/${CODENAME}.tailscale-keyring.list" \
+            | sudo tee /etc/apt/sources.list.d/tailscale.list >/dev/null
+          sudo apt-get update -qq \
+            -o Dir::Etc::sourcelist=sources.list.d/tailscale.list \
+            -o Dir::Etc::sourceparts=- \
+            -o APT::Get::List-Cleanup=0
+          sudo apt-get install -y tailscale
+          sudo tailscale up --authkey "${TS_CI_AUTHKEY}?ephemeral=true&preauthorized=true" \
+            --advertise-tags=tag:ci \
             --hostname "ci-${{ github.repository_owner }}-${{ github.run_id }}"
 
       - name: Setup SSH
