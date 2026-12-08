@@ -266,6 +266,16 @@ Revoke (delete) an API key by id.
 
 - `404 Not Found` when no key matches the id.
 
+## Internal errors
+
+Any unhandled error answers with its `5xx` status and a fixed body, without the underlying error:
+
+```json
+{ "statusCode": 500, "error": "Internal Server Error", "message": "Internal error" }
+```
+
+The full error goes to the API logs. With `NODE_ENV=development` the body also carries a `detail` field with the original message. `4xx` responses are unchanged.
+
 ## Rate limiting
 
 - Applied by `projectId` (authenticated requests) or by IP (when not authenticated).
