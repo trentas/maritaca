@@ -17,6 +17,7 @@ import { adminApiKeyRoutes } from './routes/admin/api-keys.js'
 import { createAuthOnRequestHandler } from './middleware/auth.js'
 import { createQueue } from './services/queue.js'
 import { buildRateLimitOptions } from './rateLimit.js'
+import { apiErrorHandler } from './errorHandler.js'
 
 export interface ServerOptions {
   port?: number
@@ -54,6 +55,10 @@ export async function createServer(options: ServerOptions): Promise<FastifyInsta
   // Fastify 5: instância de logger pronta vai em `loggerInstance`; `logger` só
   // aceita configuração (objeto/boolean) e recusa uma instância no boot.
   const server = Fastify({ loggerInstance: logger as FastifyBaseLogger, trustProxy: true })
+
+  // Antes de qualquer register: o error handler é encapsulado, e cada plugin
+  // herda o do contexto pai no momento em que é registrado.
+  server.setErrorHandler(apiErrorHandler)
 
   // Register environment variables
   await server.register(import('@fastify/env'), {

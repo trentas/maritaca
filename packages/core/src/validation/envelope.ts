@@ -85,10 +85,30 @@ export const webPushKeysSchema = z.object({
 })
 
 /**
+ * URL http(s) para recurso que outro sistema busca: ícone do Slack, mídia do
+ * WhatsApp, ícone/badge/imagem da notificação web. O `z.url()` puro aceita
+ * qualquer esquema, inclusive `javascript:`, `data:` e `mailto:`.
+ */
+const httpUrlSchema = z.url({ protocol: /^https?$/, error: 'must be an http(s) URL' })
+
+/**
+ * Endpoint de Web Push (RFC 8030): sempre `https:` no serviço de push do
+ * navegador (fcm.googleapis.com, updates.push.services.mozilla.com,
+ * web.push.apple.com…), então exige também um hostname de domínio. Isso barra
+ * `localhost` e IP literal, que o worker usaria para um POST a partir da rede
+ * interna.
+ */
+const webPushEndpointSchema = z.url({
+  protocol: /^https$/,
+  hostname: z.regexes.domain,
+  error: 'endpoint must be an https URL on a push service domain',
+})
+
+/**
  * Web Push recipient schema (browser push notifications)
  */
 export const webPushRecipientSchema = z.object({
-  endpoint: z.string().url('endpoint must be a valid URL'),
+  endpoint: webPushEndpointSchema,
   expirationTime: z.number().nullable().optional(),
   keys: webPushKeysSchema,
 })
@@ -146,7 +166,7 @@ export const channelOverridesSchema = z.object({
     .object({
       blocks: z.array(z.any()).optional(),
       username: z.string().optional(),
-      iconUrl: z.string().url().optional(),
+      iconUrl: httpUrlSchema.optional(),
       iconEmoji: z.string().optional(),
     })
     .optional(),
@@ -161,7 +181,7 @@ export const channelOverridesSchema = z.object({
     .object({
       contentSid: z.string().optional(),
       contentVariables: z.record(z.string(), z.string()).optional(),
-      mediaUrl: z.string().url().optional(),
+      mediaUrl: httpUrlSchema.optional(),
     })
     .optional(),
   push: z
@@ -174,9 +194,9 @@ export const channelOverridesSchema = z.object({
     .optional(),
   web: z
     .object({
-      icon: z.string().url().optional(),
-      badge: z.string().url().optional(),
-      image: z.string().url().optional(),
+      icon: httpUrlSchema.optional(),
+      badge: httpUrlSchema.optional(),
+      image: httpUrlSchema.optional(),
       tag: z.string().optional(),
       renotify: z.boolean().optional(),
       requireInteraction: z.boolean().optional(),
