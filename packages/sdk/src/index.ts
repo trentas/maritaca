@@ -8,6 +8,14 @@ export type {
   GetMessageResponse,
 } from './api/messages.js'
 export { SlackAPI } from './api/slack.js'
+export { TeamsAPI, TeamsWebhooksAPI } from './api/teams.js'
+export type {
+  TeamsWebhook,
+  SetTeamsWebhookResponse,
+  ListTeamsWebhooksResponse,
+  DeleteTeamsWebhookResponse,
+  TestTeamsWebhookResponse,
+} from './api/teams.js'
 export type {
   ResolveChannelResponse,
   JoinChannelResponse,

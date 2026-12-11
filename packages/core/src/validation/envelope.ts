@@ -1,10 +1,11 @@
 import { z } from 'zod'
 import type { Channel, Envelope } from '../types/envelope.js'
+import { TEAMS_MAX_PAYLOAD_BYTES, TEAMS_WEBHOOK_NAME_PATTERN } from '../teams/workflows.js'
 
 /**
  * Channel schema
  */
-export const channelSchema = z.enum(['email', 'slack', 'push', 'web', 'sms', 'whatsapp', 'telegram'])
+export const channelSchema = z.enum(['email', 'slack', 'push', 'web', 'sms', 'whatsapp', 'telegram', 'teams'])
 
 /**
  * Sender schema
@@ -61,6 +62,26 @@ export const telegramRecipientSchema = z.object({
   ]),
   username: z.string().optional(),
 })
+
+/**
+ * Microsoft Teams recipient schema
+ * Só o nome de um webhook cadastrado no projeto. A URL nunca vem no envelope:
+ * ela carrega a assinatura que autoriza postar no canal, e o envelope é gravado
+ * no banco. Qualquer outro campo (`webhookUrl`, `url`…) é recusado.
+ */
+export const teamsRecipientSchema = z.strictObject(
+  {
+    webhook: z
+      .string()
+      .regex(TEAMS_WEBHOOK_NAME_PATTERN, 'Teams webhook name must use only a-z, 0-9, "_" and "-" (up to 64 characters)'),
+  },
+  {
+    error: (issue) =>
+      issue.code === 'unrecognized_keys'
+        ? 'Teams recipient accepts only "webhook" (a registered webhook name). Register the URL with PUT /v1/integrations/teams/webhooks/:name instead of sending it in the envelope'
+        : undefined,
+  },
+)
 
 /**
  * Push notification recipient schema (mobile)
@@ -125,6 +146,7 @@ export const recipientSchema = z.object({
   web: webPushRecipientSchema.optional(),
   whatsapp: whatsappRecipientSchema.optional(),
   telegram: telegramRecipientSchema.optional(),
+  teams: teamsRecipientSchema.optional(),
 })
 
 /**
@@ -220,6 +242,19 @@ export const channelOverridesSchema = z.object({
       parseMode: z.enum(['HTML', 'MarkdownV2']).optional(),
       disableNotification: z.boolean().optional(),
       replyToMessageId: z.number().int().optional(),
+    })
+    .optional(),
+  teams: z
+    .object({
+      card: z
+        .record(z.string(), z.unknown())
+        .refine((card) => card.type === 'AdaptiveCard', 'teams.card must be an Adaptive Card (type "AdaptiveCard")')
+        .refine(
+          (card) => Buffer.byteLength(JSON.stringify(card), 'utf8') <= TEAMS_MAX_PAYLOAD_BYTES,
+          `teams.card must be at most ${TEAMS_MAX_PAYLOAD_BYTES} bytes`,
+        )
+        .optional(),
+      cardVersion: z.string().regex(/^1\.\d{1,2}$/, 'teams.cardVersion must look like "1.4"').optional(),
     })
     .optional(),
 })

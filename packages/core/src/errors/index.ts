@@ -93,6 +93,13 @@ export const FATAL_ERROR_CODES: ReadonlySet<string> = new Set([
   '63016',                     // WhatsApp: Template not approved
 
   // ============================================================================
+  // Microsoft Teams (Workflows webhooks)
+  // ============================================================================
+  'TEAMS_WEBHOOK_NOT_FOUND',    // Webhook name not registered for the project
+  'TEAMS_WEBHOOK_NOT_ALLOWED',  // Stored URL fails the https/allowed-hosts check
+  'TEAMS_PAYLOAD_TOO_LARGE',    // Body above the 28 KB Workflows limit
+
+  // ============================================================================
   // Generic
   // ============================================================================
   'INVALID_RECIPIENT',         // Generic invalid recipient

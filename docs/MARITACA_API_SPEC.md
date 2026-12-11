@@ -46,7 +46,7 @@ JSON object validated by the core schema (Zod). Main fields:
 | `idempotencyKey`  | string (min 1)          | Yes      | Idempotency key (per project). |
 | `sender`          | object                  | Yes      | Sender (name, email). |
 | `recipient`       | object \| object[]      | Yes      | Single recipient or array of recipients. |
-| `channels`        | string[]                | Yes      | One or more of: `email`, `slack`, `push`, `web`, `sms`, `whatsapp`, `telegram`. |
+| `channels`        | string[]                | Yes      | One or more of: `email`, `slack`, `push`, `web`, `sms`, `whatsapp`, `telegram`, `teams`. |
 | `payload`         | object                  | Yes      | Content: `text` (required), `title`, `html` optional. |
 | `metadata`        | object                  | No       | Optional metadata. |
 | `overrides`       | object                  | No       | Per-channel overrides. |
@@ -69,6 +69,7 @@ JSON object validated by the core schema (Zod). Main fields:
 - **SMS**: `recipient.sms.phoneNumber` (E.164, e.g. `+5511999999999`).
 - **WhatsApp**: `recipient.whatsapp.phoneNumber` (E.164).
 - **Telegram**: `recipient.telegram.chatId` (string or number); `username` optional.
+- **Microsoft Teams**: `recipient.teams.webhook` — name of a webhook registered with `PUT /v1/integrations/teams/webhooks/:name` (`a-z`, `0-9`, `_`, `-`, up to 64 characters). Any other field, such as a URL, is rejected: webhook URLs are never accepted in the envelope.
 - **Push (mobile)**: `recipient.push` — either `endpointArn` or `deviceToken` + `platform` (`APNS`, `APNS_SANDBOX`, `GCM`).
 - **Web Push**: `recipient.web` — `endpoint`, `keys.p256dh`, `keys.auth`; `expirationTime` optional. `endpoint` is the subscription URL from the browser's push service: it must be `https:` on a domain name (e.g. `https://fcm.googleapis.com/...`); `http:`, `localhost` and IP addresses are rejected.
 
@@ -91,6 +92,7 @@ JSON object validated by the core schema (Zod). Main fields:
 - **push**: `badge`, `sound`, `data`, `ttl`.
 - **web**: `icon`, `badge`, `image`, `tag`, `renotify`, `requireInteraction`, `vibrate`, `actions`, `data`, `ttl`, `urgency` (`very-low` \| `low` \| `normal` \| `high`).
 - **telegram**: `parseMode` (`HTML` \| `MarkdownV2`), `disableNotification`, `replyToMessageId`.
+- **teams**: `card` (a full Adaptive Card object with `type: "AdaptiveCard"`, at most 28 KB; replaces the card generated from the payload), `cardVersion` (version of the generated card, e.g. `1.5`; default `1.4`).
 
 URL fields (`slack.iconUrl`, `whatsapp.mediaUrl`, `web.icon`, `web.badge`, `web.image`) must be absolute `http:` or `https:` URLs; other schemes (`javascript:`, `data:`, `mailto:`…) are rejected.
 
@@ -195,6 +197,70 @@ Health check (no authentication). Used for readiness/liveness.
   }
 }
 ```
+
+## Microsoft Teams webhooks
+
+Per-project registry of Workflows webhook URLs, used by the `teams` channel.
+Authenticated with the project API key, like `/v1/messages`. URLs are stored
+encrypted and are never returned; responses carry only the name and the host.
+
+- `500 Configuration Error` on every route when `INTEGRATION_ENCRYPTION_KEY` is not configured.
+- `400 Invalid Webhook Name` when `:name` is not `a-z`, `0-9`, `_`, `-` (up to 64 characters).
+
+### PUT /v1/integrations/teams/webhooks/:name
+
+Create or replace the URL for `name`. Body: `{ "url": "https://..." }`.
+
+The URL must use `https` on the default port, without credentials, on a host
+listed in `TEAMS_WEBHOOK_ALLOWED_HOSTS` (default:
+`environment.api.powerplatform.com` and its subdomains). Otherwise:
+`400 Invalid Webhook URL`.
+
+**Response**: `201 Created` (new name) or `200 OK` (URL replaced)
+
+```json
+{
+  "name": "alerts",
+  "host": "default1234.ab.environment.api.powerplatform.com",
+  "createdAt": "2026-12-11T12:00:00.000Z",
+  "updatedAt": "2026-12-11T12:00:00.000Z",
+  "created": true
+}
+```
+
+### GET /v1/integrations/teams/webhooks
+
+```json
+{
+  "webhooks": [
+    {
+      "name": "alerts",
+      "host": "default1234.ab.environment.api.powerplatform.com",
+      "createdAt": "2026-12-11T12:00:00.000Z",
+      "updatedAt": "2026-12-11T12:00:00.000Z"
+    }
+  ]
+}
+```
+
+### DELETE /v1/integrations/teams/webhooks/:name
+
+Remove one webhook; the others are kept. `200 OK` with
+`{ "name": "alerts", "status": "deleted" }`, or `404 Not Found`.
+
+### POST /v1/integrations/teams/webhooks/:name/test
+
+Post a test card to the webhook now and report what Workflows answered.
+Workflows does not confirm delivery of regular messages, so this is how a caller
+checks a webhook when registering it. A refusal by Workflows still returns
+`200 OK`, with `ok: false`:
+
+```json
+{ "name": "alerts", "host": "…", "ok": false, "status": 403, "error": "Forbidden: …" }
+```
+
+- `404 Not Found` when the name is not registered.
+- `400 Invalid Webhook URL` when the stored URL is no longer allowed by `TEAMS_WEBHOOK_ALLOWED_HOSTS`.
 
 ## Admin API
 
@@ -326,6 +392,7 @@ Receives Resend delivery events (e.g. `email.delivered`, `email.bounced`) to upd
 | SMS            | `sms`                     |
 | WhatsApp       | `whatsapp`                |
 | Telegram       | `telegram`                |
+| Microsoft Teams | `teams`                  |
 | Push (mobile)  | `push`                    |
 | Web Push       | `web`                     |
 
