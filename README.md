@@ -17,12 +17,13 @@ Maritaca is to notifications what Resend is to email: simple, predictable, well-
 | **sms** | AWS SNS, Twilio | OTP codes, urgent alerts |
 | **whatsapp** | Twilio | Customer messaging, support |
 | **telegram** | Telegram Bot API | Bots, groups, channels |
+| **teams** | Microsoft Teams (Workflows webhooks) | Channel and chat alerts |
 | **push** | AWS SNS | Mobile apps (iOS/Android) |
 | **web** | Web Push | Browser notifications |
 
 ## Features
 
-- **Multi-channel**: Email, Slack, SMS, WhatsApp, Push (mobile & web)
+- **Multi-channel**: Email, Slack, SMS, WhatsApp, Telegram, Microsoft Teams, Push (mobile & web)
 - **Event-first architecture**: Every notification generates explicit, queryable events
 - **Provider-agnostic**: Swap providers without changing application code
 - **GDPR/LGPD compliant**: Audit logs with encrypted PII, data retention policies
@@ -179,6 +180,16 @@ await maritaca.messages.send({
   overrides: { telegram: { parseMode: 'HTML', disableNotification: false } }
 })
 
+// Microsoft Teams (register the webhook once, then send by name)
+await maritaca.teams.webhooks.set('alerts', process.env.TEAMS_ALERTS_WEBHOOK_URL!)
+await maritaca.messages.send({
+  idempotencyKey: 'teams-alert',
+  channels: ['teams'],
+  sender: { name: 'Alerts' },
+  recipient: { teams: { webhook: 'alerts' } },
+  payload: { title: 'Server Alert', text: 'CPU usage above **90%**' }
+})
+
 // Multi-channel (same message, multiple channels)
 await maritaca.messages.send({
   idempotencyKey: 'urgent-alert',
@@ -317,6 +328,32 @@ Rate Limits (Telegram):
 
 Required: `TELEGRAM_BOT_TOKEN`
 
+### Microsoft Teams
+
+Posts an [Adaptive Card](https://adaptivecards.io/) to a Teams channel or chat through a **Workflows webhook** (the replacement for the retired Office 365 "Incoming Webhook" connector). Full setup: [docs/teams-workflows.md](./docs/teams-workflows.md).
+
+The webhook URL carries the signature that authorizes posting, so it never goes in the envelope. Register it per project, then reference it by name:
+
+| Route | Description |
+|-------|-------------|
+| `PUT /v1/integrations/teams/webhooks/:name` | Create or replace the URL for `name` (body: `{ "url": "https://..." }`) |
+| `GET /v1/integrations/teams/webhooks` | List names, hosts and dates (never the URL) |
+| `DELETE /v1/integrations/teams/webhooks/:name` | Remove one webhook |
+| `POST /v1/integrations/teams/webhooks/:name/test` | Post a test card now and return what Workflows answered |
+
+| Recipient | Example | Description |
+|-----------|---------|-------------|
+| `webhook` | `alerts` | Name of a registered webhook (`a-z`, `0-9`, `_`, `-`) |
+
+The card is built from `payload.title` (bold) and `payload.text` (basic Markdown; HTML shows as plain text). Send your own card with `overrides.teams.card`, or pick the generated card's version with `overrides.teams.cardVersion` (default `1.4`).
+
+Limits (Workflows):
+- Delivery is not confirmed: Workflows accepts the call and runs the flow asynchronously, so a successful attempt means "accepted by Workflows". Use the test route to check a webhook when you register it.
+- Messages appear as posted by the "Flow bot" (no custom name or icon).
+- 28 KB per message; about 4 requests per second per webhook. A `429` with a short `Retry-After` is retried once; `4xx` errors are not retried.
+
+Required: `INTEGRATION_ENCRYPTION_KEY`
+
 ### Push (Mobile)
 
 AWS SNS for iOS (APNs) and Android (FCM/GCM):
@@ -351,7 +388,7 @@ Create and send a notification.
 ```json
 {
   "idempotencyKey": "unique-key",
-  "channels": ["email", "slack", "sms", "whatsapp", "telegram", "push", "web"],
+  "channels": ["email", "slack", "sms", "whatsapp", "telegram", "teams", "push", "web"],
   "sender": { 
     "name": "Acme",
     "email": "noreply@acme.com"
@@ -362,6 +399,7 @@ Create and send a notification.
     "sms": { "phoneNumber": "+5511999999999" },
     "whatsapp": { "phoneNumber": "+5511999999999" },
     "telegram": { "chatId": 123456789 },
+    "teams": { "webhook": "alerts" },
     "push": { "deviceToken": "...", "platform": "APNS" },
     "web": { "endpoint": "...", "keys": { "p256dh": "...", "auth": "..." } }
   },
@@ -531,6 +569,13 @@ All configuration is done via environment variables. See [.env.example](./.env.e
 |----------|----------|-------------|
 | `TELEGRAM_BOT_TOKEN` | For Telegram | Bot token from [@BotFather](https://t.me/botfather) |
 
+### Microsoft Teams
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `INTEGRATION_ENCRYPTION_KEY` | For Teams | Encrypts the per-project webhook URLs |
+| `TEAMS_WEBHOOK_ALLOWED_HOSTS` | No | Hosts accepted for webhook URLs, comma-separated (default: `environment.api.powerplatform.com`) |
+
 ### Push (Mobile)
 
 | Variable | Required | Description |
@@ -589,6 +634,7 @@ maritaca/
 │   │   │   │   ├── push/     # AWS SNS (mobile)
 │   │   │   │   ├── web/      # Web Push
 │   │   │   │   ├── telegram/ # Telegram Bot API
+│   │   │   │   ├── teams/    # Microsoft Teams (Workflows webhooks)
 │   │   │   │   └── twilio/   # SMS, WhatsApp
 │   │   │   └── queues/     # Queue definitions
 │   │   └── ...

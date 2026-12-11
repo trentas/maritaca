@@ -1,7 +1,7 @@
 /**
  * Channel types supported by Maritaca
  */
-export type Channel = 'email' | 'slack' | 'push' | 'web' | 'sms' | 'whatsapp' | 'telegram'
+export type Channel = 'email' | 'slack' | 'push' | 'web' | 'sms' | 'whatsapp' | 'telegram' | 'teams'
 
 /**
  * Sender information for notifications
@@ -59,6 +59,18 @@ export interface TelegramRecipient {
 }
 
 /**
+ * Microsoft Teams recipient information (via Workflows webhooks)
+ *
+ * The webhook URL is never part of the envelope: it carries the signature that
+ * authorizes posting, so it is registered per project
+ * (`PUT /v1/integrations/teams/webhooks/:name`) and referenced here by name.
+ */
+export interface TeamsRecipient {
+  /** Name of a webhook registered for the project (e.g. "alerts") */
+  webhook: string
+}
+
+/**
  * Push notification recipient information (via AWS SNS)
  */
 export interface PushRecipient {
@@ -113,6 +125,8 @@ export interface Recipient {
   whatsapp?: WhatsAppRecipient
   /** Telegram recipient (chat ID) */
   telegram?: TelegramRecipient
+  /** Microsoft Teams recipient (registered webhook name) */
+  teams?: TeamsRecipient
 }
 
 /**
@@ -232,6 +246,16 @@ export interface ChannelOverrides {
     disableNotification?: boolean
     /** Reply to a specific message */
     replyToMessageId?: number
+  }
+  /** Microsoft Teams-specific overrides */
+  teams?: {
+    /**
+     * Full Adaptive Card (the attachment's `content` object). Replaces the
+     * card generated from the payload.
+     */
+    card?: Record<string, unknown>
+    /** Adaptive Card version of the generated card (default '1.4') */
+    cardVersion?: string
   }
 }
 

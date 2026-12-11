@@ -1,8 +1,4 @@
-import {
-  MaritacaError,
-  MaritacaAPIError,
-  MaritacaNetworkError,
-} from '../errors.js'
+import { apiRequest } from './request.js'
 
 export interface ResolveChannelResponse {
   channelId: string
@@ -30,32 +26,8 @@ export class SlackAPI {
     private apiKey: string,
   ) {}
 
-  private async request<T>(path: string, init: RequestInit, fallbackMessage: string): Promise<T> {
-    try {
-      const response = await fetch(`${this.baseUrl}${path}`, {
-        ...init,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${this.apiKey}`,
-          ...init.headers,
-        },
-      })
-
-      if (!response.ok) {
-        const errorData = (await response.json().catch(() => ({}))) as Record<string, any>
-        throw new MaritacaAPIError(errorData.message || fallbackMessage, response.status, errorData)
-      }
-
-      return (await response.json()) as T
-    } catch (error: any) {
-      if (error instanceof MaritacaAPIError) {
-        throw error
-      }
-      if (error instanceof TypeError && error.message.includes('fetch')) {
-        throw new MaritacaNetworkError('Network error: Failed to connect to Maritaca API', error)
-      }
-      throw new MaritacaError(error.message || 'Unknown error occurred', 'UNKNOWN_ERROR')
-    }
+  private request<T>(path: string, init: RequestInit, fallbackMessage: string): Promise<T> {
+    return apiRequest<T>(this.baseUrl, this.apiKey, path, init, fallbackMessage)
   }
 
   /**

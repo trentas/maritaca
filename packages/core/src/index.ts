@@ -6,6 +6,7 @@ export type {
   SmsRecipient,
   WhatsAppRecipient,
   TelegramRecipient,
+  TeamsRecipient,
   PushRecipient,
   WebPushKeys,
   WebPushRecipient,
@@ -90,6 +91,29 @@ export type {
 
 // Redis
 export { parseRedisUrl, type RedisConnectionConfig } from './redis/index.js'
+
+// Microsoft Teams (webhooks do Workflows)
+export {
+  TEAMS_INTEGRATION_PROVIDER,
+  TEAMS_MAX_PAYLOAD_BYTES,
+  TEAMS_WEBHOOK_NAME_PATTERN,
+  TEAMS_REQUEST_TIMEOUT_MS,
+  DEFAULT_ADAPTIVE_CARD_VERSION,
+  DEFAULT_TEAMS_WEBHOOK_ALLOWED_HOSTS,
+  parseTeamsAllowedHosts,
+  getTeamsAllowedHosts,
+  checkTeamsWebhookUrl,
+  buildAdaptiveCard,
+  buildTeamsMessage,
+  buildTeamsTestMessage,
+  teamsMessageSize,
+  parseRetryAfter,
+  postTeamsWebhook,
+  type TeamsWebhookUrlCheck,
+  type TeamsMessageBody,
+  type TeamsPostResult,
+  type PostTeamsWebhookOptions,
+} from './teams/workflows.js'
 
 // Errors
 export {

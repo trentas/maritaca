@@ -3,6 +3,7 @@ export type {
   Channel,
   Sender,
   Recipient,
+  TeamsRecipient,
   Payload,
   ChannelOverrides,
   MessagePriority,

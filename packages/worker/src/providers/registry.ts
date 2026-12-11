@@ -6,6 +6,7 @@ import { createPushProvider } from './push/index.js'
 import { createWebProvider } from './web/index.js'
 import { createTwilioWhatsAppProvider } from './twilio/index.js'
 import { createTelegramProvider } from './telegram/index.js'
+import { createTeamsProvider } from './teams/index.js'
 
 /**
  * Provider registry - singleton instances of providers
@@ -70,6 +71,9 @@ class ProviderRegistry {
         break
       case 'telegram':
         provider = createTelegramProvider({ logger: this.logger })
+        break
+      case 'teams':
+        provider = createTeamsProvider({ logger: this.logger })
         break
       default:
         provider = null
