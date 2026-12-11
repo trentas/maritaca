@@ -59,19 +59,19 @@ describe('Slack channel routes', () => {
   it('resolves a channel name to its ID (200)', async () => {
     listMock.mockResolvedValue({
       ok: true,
-      channels: [{ id: 'C08ABC', name: 'alertas-custos-datadog', is_private: false, is_member: true }],
+      channels: [{ id: 'C08ABC', name: 'ops-alerts', is_private: false, is_member: true }],
     })
 
     const res = await app.inject({
       method: 'POST',
       url: '/v1/integrations/slack/channels/resolve',
-      payload: { channelName: 'alertas-custos-datadog' },
+      payload: { channelName: 'ops-alerts' },
     })
 
     expect(res.statusCode).toBe(200)
     expect(res.json()).toEqual({
       channelId: 'C08ABC',
-      channelName: 'alertas-custos-datadog',
+      channelName: 'ops-alerts',
       isPrivate: false,
       isMember: true,
     })

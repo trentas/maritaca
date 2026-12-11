@@ -48,11 +48,11 @@ describe('resolveChannelByName', () => {
     const client = fakeClient({
       list: vi.fn().mockResolvedValue({
         ok: true,
-        channels: [{ id: 'C111', name: 'alertas-custos', is_private: false, is_member: true }],
+        channels: [{ id: 'C111', name: 'ops-alerts', is_private: false, is_member: true }],
       }),
     })
 
-    const result = await resolveChannelByName(client, '#Alertas-Custos')
+    const result = await resolveChannelByName(client, '#Ops-Alerts')
     expect(result?.channelId).toBe('C111')
   })
 
