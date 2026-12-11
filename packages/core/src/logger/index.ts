@@ -135,14 +135,14 @@ export async function createLogger(options: LoggerOptions = {}): Promise<pino.Lo
   // herda OTEL_RESOURCE_ATTRIBUTES. Rodando em container, a detecção dele
   // resolve `host.name` para o ID do container, então a maritaca aparecia no
   // SigNoz como dois hosts fantasma (`abf760b1dcfd`, `d8be6ea8d07d`) mesmo com
-  // `host.name=produtos-01` correto e aplicado no compose. De quebra, os mesmos
+  // `host.name` correto e aplicado no compose. De quebra, os mesmos
   // eventos entravam duas vezes, por caminhos com severidade diferente.
   //
   // O caminho canônico de log é o stdout: o journald do host recebe e o otelcol
   // lê dali. Medido em 2026-08-09, ele carrega MAIS do que o OTLP carregava —
   // severidade (pelo OTLP chegava com severity_number 0), traceId/spanId
   // promovidos a campo nativo, e os campos do pino achatados como atributos
-  // filtráveis. Ver decisão nº 18 em sunnysystems/infra.
+  // filtráveis.
   const logsEndpoint = process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT?.trim() || undefined
 
   if (logsEndpoint) {

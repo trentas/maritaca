@@ -1,9 +1,9 @@
 /**
  * Publica profundidade e idade da fila como métrica OTLP.
  *
- * Por que isto existe: a maritaca ficou de fora do dead man's switch de
- * telemetria da frota de propósito. As regras dos outros produtos usam "sem
- * span há 1h" como sinal de app muda, o que só funciona com tráfego contínuo.
+ * Por que isto existe: um dead man's switch de telemetria do tipo "sem span
+ * há 1h" como sinal de app muda só funciona com tráfego contínuo, e por isso
+ * não serve para a maritaca.
  * Aqui é fila de email — houve dia de 2 requests em 6h —, então ausência de
  * span não distingue "quebrada" de "ninguém pediu email".
  *

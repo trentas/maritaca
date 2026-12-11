@@ -1,8 +1,8 @@
-# Deploy da maritaca na produtos-01.
+# Deploy da maritaca no host de produção.
 #
-# O compose da stack NÃO mora aqui: ele vive em sunnysystems/infra, em
-# `compose/produtos-01/maritaca/docker-compose.yaml`, e é rsyncado para
-# /opt/maritaca. O `.env` daquele diretório também é do infra (Infisical) e
+# O compose da stack NÃO mora aqui: ele vive no repositório de infraestrutura
+# e é rsyncado para /opt/maritaca. O `.env` daquele diretório também é do
+# repositório de infraestrutura (gerenciador de segredos) e
 # carrega POSTGRES_PASSWORD, AUDIT_ENCRYPTION_KEY e INTEGRATION_ENCRYPTION_KEY —
 # sem as MESMAS chaves o dado cifrado no banco fica ilegível.
 #
@@ -12,7 +12,7 @@
 #
 # Histórico: até 2026-08-09 este workflow gerava o .env inteiro e fazia SCP do
 # docker-compose.prod.yml para `vars.SSH_HOST`, que continuou apontando para a
-# sunshine-prod depois da migração da maritaca para a produtos-01 (julho/2026).
+# máquina antiga depois da migração da maritaca para o host atual (julho/2026).
 # Resultado: todo deploy desde então foi para a máquina errada. Se alguém pensar
 # em ressuscitar aquele formato, lembre que ele apagava o .env do destino.
 
@@ -144,12 +144,12 @@ jobs:
           cache-to: type=gha,mode=max,ignore-error=true
 
   deploy:
-    name: Deploy na produtos-01
+    name: Deploy em produção
     needs: build-and-push
     runs-on: ubuntu-latest
     environment: production
     steps:
-      # Mesmo padrão do deploy-app.yml do sunnysystems/infra: Tailscale pelo
+      # Mesmo padrão do deploy do repositório de infraestrutura: Tailscale pelo
       # repositório APT (o `install.sh` quebra quando o runner troca de versão
       # do Ubuntu antes do script ser atualizado), com `apt-get update` escopado
       # só ao list do Tailscale para um repo alheio quebrado na imagem do runner
@@ -160,12 +160,12 @@ jobs:
       # chave efêmera e pré-aprovada. Sem o `--advertise-tags` o client não
       # emite a chave. Até a v1.6.0 era uma authkey de 90 dias plantada em
       # 2026-08-09; ela venceu e o deploy da v1.6.0 (run 47933052191) caiu com
-      # `invalid key: API key does not exist`. A frota em sunnysystems migrou
+      # `invalid key: API key does not exist`. Os outros repositórios migraram
       # para o OAuth client em 2026-10-20 como secret de org, mas este repo
-      # mora no namespace pessoal, onde secret de org não chega. Aqui o secret
+      # mora num namespace pessoal, onde secret de org não chega. Aqui o secret
       # vive no environment `production` (não no repo) e vem de um OAuth client
       # só da maritaca ("CI deploy maritaca" no console do Tailscale), para
-      # poder ser revogado sem derrubar a frota.
+      # poder ser revogado sem derrubar os outros deploys.
       #
       # A chave vai por env, não interpolada no comando: secret ausente vira
       # `--authkey ""`, que o tailscale ignora em silêncio e fica pendurado no
@@ -229,8 +229,9 @@ jobs:
           set -euo pipefail
           cd "$DEPLOY_PATH"
 
-          # Só a linha do TAG. O resto do .env é do infra/Infisical e inclui as
-          # chaves que cifram colunas no banco — nunca reescrever o arquivo.
+          # Só a linha do TAG. O resto do .env vem do repositório de
+          # infraestrutura e inclui as chaves que cifram colunas no banco —
+          # nunca reescrever o arquivo.
           touch .env
           if grep -q '^TAG=' .env; then
             sed -i "s|^TAG=.*|TAG=${NEW_TAG}|" .env
@@ -248,7 +249,7 @@ jobs:
 
       # Passo separado, com o comando como ARGUMENTO do ssh e não pela stdin.
       # `docker compose run` consome a stdin, e num `bash -s <<EOS` isso engole
-      # o resto do script: no primeiro deploy para a produtos-01 (run
+      # o resto do script: no primeiro deploy para o host atual (run
       # 31322818906) o migrate rodou e o `up -d` seguinte simplesmente sumiu,
       # sem erro nenhum — a api e o worker ficaram na imagem antiga e o job
       # terminou verde. O `-T` e o `</dev/null` são cinto e suspensório.
@@ -272,7 +273,7 @@ jobs:
 
           # -a é obrigatório: as tags são imutáveis, então versão velha nunca
           # vira dangling e o `prune -f` puro não remove nada — foi assim que a
-          # produtos-01 chegou a 89% de disco. O filtro de 24h segura o release
+          # máquina de produção chegou a 89% de disco. O filtro de 24h segura o release
           # anterior para rollback local.
           docker image prune -af --filter "until=24h" >/dev/null
 
