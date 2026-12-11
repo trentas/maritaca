@@ -251,13 +251,13 @@ setup explicit and rename-proof.
 curl -X POST "http://localhost:7377/v1/integrations/slack/channels/resolve" \
   -H "Authorization: Bearer YOUR_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{ "channelName": "alertas-custos-datadog" }'
+  -d '{ "channelName": "ops-alerts" }'
 ```
 
 ```json
 {
   "channelId": "C08XXXXXXXX",
-  "channelName": "alertas-custos-datadog",
+  "channelName": "ops-alerts",
   "isPrivate": false,
   "isMember": true
 }
@@ -278,7 +278,7 @@ curl -X POST "http://localhost:7377/v1/integrations/slack/channels/C08XXXXXXXX/j
 ```
 
 ```json
-{ "channelId": "C08XXXXXXXX", "channelName": "alertas-custos-datadog", "joined": true, "alreadyMember": false }
+{ "channelId": "C08XXXXXXXX", "channelName": "ops-alerts", "joined": true, "alreadyMember": false }
 ```
 
 | Status | Meaning |
@@ -301,7 +301,7 @@ curl -X POST "http://localhost:7377/v1/integrations/slack/channels/C08XXXXXXXX/j
 #### SDK
 
 ```typescript
-const { channelId } = await maritaca.slack.resolveChannel('alertas-custos-datadog')
+const { channelId } = await maritaca.slack.resolveChannel('ops-alerts')
 await maritaca.slack.joinChannel(channelId) // public channels
 ```
 

@@ -513,7 +513,7 @@ In production the runtime image carries only `dist/` — no `scripts/`, no `tsx`
 so run the same probe with the node that is already there:
 
 ```bash
-cd /opt/maritaca   # produtos-01, ver docs/deploy.md
+cd /opt/maritaca   # no host de produção, ver docs/deploy.md
 docker compose exec -T worker node -e '
 const base = (process.env.OTEL_EXPORTER_OTLP_ENDPOINT || "").replace(/\/$/, "")
 for (const sinal of ["traces", "metrics", "logs"]) {
