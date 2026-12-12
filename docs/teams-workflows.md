@@ -86,6 +86,26 @@ To send the same message to several channels, use one recipient per webhook: `"r
 
 The SDK exposes the same calls: `maritaca.teams.webhooks.set(name, url)`, `list()`, `remove(name)` and `test(name)`.
 
+## Multi-tenant consumers
+
+If you run a SaaS whose customers each want messages in their own Microsoft 365 tenant, give each customer its own Maritaca project, as with [Slack OAuth](./slack-oauth.md):
+
+1. **Onboarding.** Create a project and key for the customer with the admin API: `POST /v1/admin/api-keys` with `{"projectId": "<customer-id>"}` (see the [README](../README.md#admin-api--provisioning-api-keys)). Store the key with the customer's record.
+2. **In the customer's Teams.** Someone at the customer creates the workflow (step 1, co-owner included) and pastes the URL into your product.
+3. **Registration.** Your backend registers the URL with that customer's key (`PUT /v1/integrations/teams/webhooks/alerts`), calls the test route and shows the result. You do not need to keep the URL: Maritaca stores it encrypted.
+4. **Sending.** Messages for the customer go out with the customer's key and `"recipient": { "teams": { "webhook": "alerts" } }`. Every customer can use the same names, since each project has its own set.
+
+Nothing is installed in the customer's tenant: no app registration in Azure, no admin consent. Workflow URLs from any tenant are subdomains of `environment.api.powerplatform.com`, so the default allowed-host list covers them all. A customer on a Microsoft government cloud may get URLs on another domain; add it to `TEAMS_WEBHOOK_ALLOWED_HOSTS`, which applies to the whole instance.
+
+Why one project per customer instead of one shared project with prefixed names (`acme-alerts`, `globex-alerts`):
+
+- **Isolation.** With a shared key, a bug that picks the wrong name posts one customer's message in another customer's channel. A customer's key cannot reach other projects' webhooks.
+- **Rate limit.** The API rate limit is per project, so a busy customer does not throttle the others.
+- **Offboarding.** Delete the customer's webhooks, then revoke its key. Events and audit logs stay separated by project.
+- **Storage.** A project's webhooks live in one encrypted record that is rewritten on every change. That suits a few channels per customer, not hundreds of customers in one project.
+
+Since Maritaca does not learn when a flow breaks after accepting a call (see below), a "test" button in your product that calls the test route helps customers check their setup on their own.
+
 ## Behavior and limits
 
 - **Delivery status.** An attempt succeeds when Workflows accepts the call (any `2xx`), so `GET /v1/messages/:id` shows the message as delivered at that point. If the flow fails later (the channel was deleted, the owner left, a policy blocks it), Maritaca does not find out. Use the test route when in doubt.
