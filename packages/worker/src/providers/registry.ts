@@ -7,6 +7,7 @@ import { createWebProvider } from './web/index.js'
 import { createTwilioWhatsAppProvider } from './twilio/index.js'
 import { createTelegramProvider } from './telegram/index.js'
 import { createTeamsProvider } from './teams/index.js'
+import { createRcsProvider } from './rcs/index.js'
 
 /**
  * Provider registry - singleton instances of providers
@@ -74,6 +75,9 @@ class ProviderRegistry {
         break
       case 'teams':
         provider = createTeamsProvider({ logger: this.logger })
+        break
+      case 'rcs':
+        provider = createRcsProvider({ logger: this.logger })
         break
       default:
         provider = null

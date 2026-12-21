@@ -100,6 +100,19 @@ export const FATAL_ERROR_CODES: ReadonlySet<string> = new Set([
   'TEAMS_PAYLOAD_TOO_LARGE',    // Body above the 28 KB Workflows limit
 
   // ============================================================================
+  // RCS (AWS End User Messaging)
+  // ============================================================================
+  'RCS_SENDER_NOT_FOUND',       // Sender name not registered for the project
+  'RCS_SENDER_REQUIRED',        // More than one sender and none chosen
+  'RCS_SENDER_INVALID',         // Stored sender configuration is not valid
+  'RCS_FALLBACK_UNAVAILABLE',   // Fallback text given, but the sender has no SMS identity
+  'RCS_INVALID_REQUEST',        // AWS refused the content, number or identity
+  'RCS_ACCESS_DENIED',          // Credentials without permission
+  'RCS_RESOURCE_NOT_FOUND',     // Agent, pool or configuration set does not exist
+  'RCS_CONFLICT',               // Agent not active, recipient opted out…
+  'RCS_QUOTA_EXCEEDED',         // Monthly spending limit reached
+
+  // ============================================================================
   // Generic
   // ============================================================================
   'INVALID_RECIPIENT',         // Generic invalid recipient

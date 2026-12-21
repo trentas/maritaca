@@ -24,9 +24,9 @@ export function buildRateLimitOptions(config: RateLimitConfig, redis?: Redis): R
       // Fall back to IP for unauthenticated requests (e.g., before auth fails)
       return request.projectId || request.ip
     },
-    // Skip rate limiting for health check and Resend webhook
+    // Skip rate limiting for health check and provider webhooks
     allowList: (request) => {
-      return request.url === '/health' || request.url === '/version' || request.url === '/webhooks/resend' || request.url.startsWith('/v1/integrations/slack/callback')
+      return request.url === '/health' || request.url === '/version' || request.url === '/webhooks/resend' || request.url === '/webhooks/aws/rcs' || request.url.startsWith('/v1/integrations/slack/callback')
     },
     // O plugin LANÇA o que esta função devolve, e o fastify tira o status da
     // resposta do `statusCode` do objeto lançado. Sem ele a resposta sai 500,

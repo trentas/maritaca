@@ -15,6 +15,7 @@ Maritaca is to notifications what Resend is to email: simple, predictable, well-
 | **email** | Resend, AWS SES | Transactional emails, marketing |
 | **slack** | Slack API | Team notifications, alerts |
 | **sms** | AWS SNS, Twilio | OTP codes, urgent alerts |
+| **rcs** | AWS End User Messaging | Branded messages with cards and buttons, SMS fallback |
 | **whatsapp** | Twilio | Customer messaging, support |
 | **telegram** | Telegram Bot API | Bots, groups, channels |
 | **teams** | Microsoft Teams (Workflows webhooks) | Channel and chat alerts |
@@ -23,7 +24,7 @@ Maritaca is to notifications what Resend is to email: simple, predictable, well-
 
 ## Features
 
-- **Multi-channel**: Email, Slack, SMS, WhatsApp, Telegram, Microsoft Teams, Push (mobile & web)
+- **Multi-channel**: Email, Slack, SMS, RCS, WhatsApp, Telegram, Microsoft Teams, Push (mobile & web)
 - **Event-first architecture**: Every notification generates explicit, queryable events
 - **Provider-agnostic**: Swap providers without changing application code
 - **GDPR/LGPD compliant**: Audit logs with encrypted PII, data retention policies
@@ -180,6 +181,22 @@ await maritaca.messages.send({
   overrides: { telegram: { parseMode: 'HTML', disableNotification: false } }
 })
 
+// RCS (senders are registered by the admin; falls back to SMS)
+await maritaca.messages.send({
+  idempotencyKey: 'order-shipped',
+  channels: ['rcs'],
+  sender: { name: 'Acme' },
+  recipient: { rcs: { phoneNumber: '+5511999999999' } },
+  payload: { title: 'Order shipped', text: 'It arrives tomorrow.' },
+  overrides: {
+    rcs: {
+      sender: 'notices',
+      mediaUrl: 'https://example.com/box.png',
+      suggestions: [{ type: 'openUrl', text: 'Track order', url: 'https://example.com/t/123' }]
+    }
+  }
+})
+
 // Microsoft Teams (register the webhook once, then send by name)
 await maritaca.teams.webhooks.set('alerts', process.env.TEAMS_ALERTS_WEBHOOK_URL!)
 await maritaca.messages.send({
@@ -328,6 +345,33 @@ Rate Limits (Telegram):
 
 Required: `TELEGRAM_BOT_TOKEN`
 
+### RCS
+
+Branded messages in the phone's native messaging app (verified name and logo, cards, buttons, read receipts) through **AWS End User Messaging**, with SMS fallback done by AWS. Full setup: [docs/aws-rcs.md](./docs/aws-rcs.md).
+
+Each brand sends as its own RCS agent. An admin registers the agents of a project under a name, and the project picks one with `overrides.rcs.sender` (optional when it has only one). An unknown name fails: a message never goes out under another brand.
+
+| Route | Credential | Description |
+|-------|------------|-------------|
+| `PUT /v1/admin/projects/:projectId/rcs/senders/:name` | Admin | Create or replace a sender |
+| `GET /v1/admin/projects/:projectId/rcs/senders` | Admin | List senders with their AWS identities |
+| `DELETE /v1/admin/projects/:projectId/rcs/senders/:name` | Admin | Remove one sender |
+| `GET /v1/integrations/rcs/senders` | Project | List the project's sender names |
+| `POST /webhooks/aws/rcs` | SNS signature | Receive delivery events |
+
+| Override | Description |
+|----------|-------------|
+| `sender` | Name of a registered sender |
+| `ttl` | Seconds to try RCS before falling back (1 to 172800) |
+| `fallback` | `false` to turn SMS fallback off, or `{ "text": "..." }` to write the SMS yourself |
+| `mediaUrl` | `https` image or video; sends a card |
+| `card` | `title`, `description`, `orientation` (`vertical` or `horizontal`); sends a card |
+| `suggestions` | Buttons: `openUrl` or `dial`. Up to 11, or 4 on a card |
+
+Do not list `sms` next to `rcs` in `channels` as a fallback: channels are sent in parallel, so the person would get both.
+
+Required: `INTEGRATION_ENCRYPTION_KEY`, `ADMIN_API_KEY`, AWS credentials and region
+
 ### Microsoft Teams
 
 Posts an [Adaptive Card](https://adaptivecards.io/) to a Teams channel or chat through a **Workflows webhook** (the replacement for the retired Office 365 "Incoming Webhook" connector). Full setup: [docs/teams-workflows.md](./docs/teams-workflows.md).
@@ -388,7 +432,7 @@ Create and send a notification.
 ```json
 {
   "idempotencyKey": "unique-key",
-  "channels": ["email", "slack", "sms", "whatsapp", "telegram", "teams", "push", "web"],
+  "channels": ["email", "slack", "sms", "rcs", "whatsapp", "telegram", "teams", "push", "web"],
   "sender": { 
     "name": "Acme",
     "email": "noreply@acme.com"
@@ -397,6 +441,7 @@ Create and send a notification.
     "email": "user@example.com",
     "slack": { "userId": "U01ABC" },
     "sms": { "phoneNumber": "+5511999999999" },
+    "rcs": { "phoneNumber": "+5511999999999" },
     "whatsapp": { "phoneNumber": "+5511999999999" },
     "telegram": { "chatId": 123456789 },
     "teams": { "webhook": "alerts" },
@@ -412,6 +457,7 @@ Create and send a notification.
     "email": { "subject": "Custom Subject", "provider": "resend" },
     "slack": { "blocks": [] },
     "sms": { "provider": "twilio", "messageType": "Transactional" },
+    "rcs": { "sender": "notices", "ttl": 60 },
     "whatsapp": { "contentSid": "HX...", "mediaUrl": "https://..." },
     "telegram": { "parseMode": "HTML", "disableNotification": false },
     "push": { "badge": 1, "sound": "default", "ttl": 3600 },
@@ -464,6 +510,7 @@ curl -X DELETE http://localhost:7377/v1/admin/api-keys/<id> \
 | `POST /v1/admin/api-keys` | Create a key for `projectId`; returns the plaintext key once |
 | `GET /v1/admin/api-keys?projectId=…` | List a project's keys (no secret) |
 | `DELETE /v1/admin/api-keys/:id` | Revoke a key |
+| `/v1/admin/projects/:projectId/rcs/senders` | Manage a project's RCS senders (see [RCS](#rcs)) |
 
 Requests without the admin credential get `401` (missing/invalid header) or
 `403` (a non-admin bearer token, e.g. a project key).
@@ -557,6 +604,15 @@ All configuration is done via environment variables. See [.env.example](./.env.e
 | `TWILIO_AUTH_TOKEN` | For Twilio | Twilio auth token |
 | `TWILIO_SMS_FROM` | For Twilio | Sender phone number (E.164) |
 
+### RCS
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `INTEGRATION_ENCRYPTION_KEY` | For RCS | Encrypts the per-project senders (API and worker) |
+| `ADMIN_API_KEY` | For RCS | Registers senders (API) |
+| `AWS_RCS_REGION` | No | Region of the RCS agents (worker; default: `AWS_REGION`) |
+| `AWS_RCS_EVENTS_TOPIC_ARN` | For delivery status | SNS topics allowed to post events, comma-separated (API) |
+
 ### WhatsApp
 
 | Variable | Required | Description |
@@ -631,6 +687,7 @@ maritaca/
 │   │   │   │   ├── email/    # Resend, SES, Mock
 │   │   │   │   ├── slack/    # Slack API
 │   │   │   │   ├── sms/      # AWS SNS
+│   │   │   │   ├── rcs/      # AWS End User Messaging
 │   │   │   │   ├── push/     # AWS SNS (mobile)
 │   │   │   │   ├── web/      # Web Push
 │   │   │   │   ├── telegram/ # Telegram Bot API

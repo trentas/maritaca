@@ -7,6 +7,8 @@ export type EventType =
   | 'attempt.started'
   | 'attempt.succeeded'
   | 'attempt.failed'
+  /** Delivery status reported by the provider after the send (webhook) */
+  | 'attempt.status'
   | 'message.delivered'
   | 'message.failed'
 

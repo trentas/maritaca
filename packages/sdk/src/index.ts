@@ -16,6 +16,8 @@ export type {
   DeleteTeamsWebhookResponse,
   TestTeamsWebhookResponse,
 } from './api/teams.js'
+export { RcsAPI, RcsSendersAPI } from './api/rcs.js'
+export type { RcsSenderInfo, ListRcsSendersResponse } from './api/rcs.js'
 export type {
   ResolveChannelResponse,
   JoinChannelResponse,

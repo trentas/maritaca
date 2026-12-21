@@ -46,7 +46,7 @@ JSON object validated by the core schema (Zod). Main fields:
 | `idempotencyKey`  | string (min 1)          | Yes      | Idempotency key (per project). |
 | `sender`          | object                  | Yes      | Sender (name, email). |
 | `recipient`       | object \| object[]      | Yes      | Single recipient or array of recipients. |
-| `channels`        | string[]                | Yes      | One or more of: `email`, `slack`, `push`, `web`, `sms`, `whatsapp`, `telegram`, `teams`. |
+| `channels`        | string[]                | Yes      | One or more of: `email`, `slack`, `push`, `web`, `sms`, `rcs`, `whatsapp`, `telegram`, `teams`. |
 | `payload`         | object                  | Yes      | Content: `text` (required), `title`, `html` optional. |
 | `metadata`        | object                  | No       | Optional metadata. |
 | `overrides`       | object                  | No       | Per-channel overrides. |
@@ -67,6 +67,7 @@ JSON object validated by the core schema (Zod). Main fields:
 - **Email**: `recipient.email` (string, email).
 - **Slack**: `recipient.slack` — at least one of: `userId`, `channelId`, `channelName`, `email`.
 - **SMS**: `recipient.sms.phoneNumber` (E.164, e.g. `+5511999999999`).
+- **RCS**: `recipient.rcs.phoneNumber` (E.164).
 - **WhatsApp**: `recipient.whatsapp.phoneNumber` (E.164).
 - **Telegram**: `recipient.telegram.chatId` (string or number); `username` optional.
 - **Microsoft Teams**: `recipient.teams.webhook` — name of a webhook registered with `PUT /v1/integrations/teams/webhooks/:name` (`a-z`, `0-9`, `_`, `-`, up to 64 characters). Any other field, such as a URL, is rejected: webhook URLs are never accepted in the envelope.
@@ -88,6 +89,13 @@ JSON object validated by the core schema (Zod). Main fields:
 - **email**: `subject`, `provider` (`resend` \| `ses` \| `mock`).
 - **slack**: `blocks` (array).
 - **sms**: `provider` (`sns` \| `twilio`), `messageType` (`Transactional` \| `Promotional`), `senderId` (max 11 characters).
+- **rcs** (unknown fields are rejected):
+  - `sender`: name of a sender registered for the project (`a-z`, `0-9`, `_`, `-`, up to 64 characters). Optional when the project has exactly one.
+  - `ttl`: seconds AWS tries to deliver over RCS, 1 to 172800. When it expires, the SMS fallback is sent.
+  - `fallback`: `false` turns SMS fallback off; `{ "text": "..." }` sets the SMS text (at most 1600 characters). By default the SMS is `title: text` plus the URLs of the buttons, when the sender has an SMS identity.
+  - `mediaUrl`: `https` URL of an image or video. The message is sent as a card.
+  - `card`: `title` (default `payload.title`), `description` (default `payload.text`), `orientation` (`vertical` \| `horizontal`; default `vertical`). The message is sent as a card.
+  - `suggestions`: buttons, `{ "type": "openUrl", "text", "url" }` (`https` only) or `{ "type": "dial", "text", "phoneNumber" }`. `text` has at most 25 characters. Up to 11 buttons, or 4 on a card.
 - **whatsapp**: `contentSid`, `contentVariables`, `mediaUrl`.
 - **push**: `badge`, `sound`, `data`, `ttl`.
 - **web**: `icon`, `badge`, `image`, `tag`, `renotify`, `requireInteraction`, `vibrate`, `actions`, `data`, `ttl`, `urgency` (`very-low` \| `low` \| `normal` \| `high`).
@@ -163,13 +171,28 @@ Returns a message, its events, attempts, and provider status (e.g. Resend delive
   "providerStatus": {
     "email": {
       "resend": { "last_event": "string (e.g. delivered, bounced, delivery_delayed)" }
+    },
+    "rcs": {
+      "aws": { "last_event": "string (e.g. delivered, read, fallback_delivered)" }
     }
   }
 }
 ```
 
 - **attempts**: Per-channel delivery attempts; `externalId` is the provider's id (e.g. Resend email id); `providerLastEvent` is updated via webhooks or on-demand fetch.
-- **providerStatus**: Aggregated provider delivery status. When email is sent via Resend and status is known (webhook or on-demand), `providerStatus.email.resend.last_event` is set (e.g. `delivered`, `bounced`, `delivery_delayed`, `sent`, `failed`).
+- **providerStatus**: Aggregated provider delivery status. When email is sent via Resend and status is known (webhook or on-demand), `providerStatus.email.resend.last_event` is set (e.g. `delivered`, `bounced`, `delivery_delayed`, `sent`, `failed`). When RCS is sent via AWS, `providerStatus.rcs.aws.last_event` is one of the values below; it needs the [webhook](#post-webhooksawsrcs), otherwise it stays `sent`.
+
+| RCS status | Meaning |
+|------------|---------|
+| `sent` | Accepted by AWS or by the carrier |
+| `failed` | Not delivered over RCS |
+| `fallback_sent` | Sent as SMS. Final when the carrier does not confirm delivery |
+| `fallback_failed` | Not delivered over RCS nor SMS |
+| `fallback_delivered` | Delivered as SMS |
+| `delivered` | Delivered over RCS |
+| `read` | Read over RCS |
+
+The status only moves down this table, so late or repeated events do not undo it. Every event is also listed in `events` as `attempt.status`, with `payload.status`, `payload.via` (`rcs` or `sms`) and what AWS reported (`awsStatus`, `eventType`, `description`). With several recipients in one message, `last_event` follows only the recipient in `externalId`; send one message per recipient to track each one.
 
 Event order: `message.accepted` (persisted) is emitted first; `message.queued` (enqueued for delivery) is emitted only when the message is newly created, not on idempotency hit.
 
@@ -261,6 +284,58 @@ checks a webhook when registering it. A refusal by Workflows still returns
 
 - `404 Not Found` when the name is not registered.
 - `400 Invalid Webhook URL` when the stored URL is no longer allowed by `TEAMS_WEBHOOK_ALLOWED_HOSTS`.
+
+## RCS senders
+
+An RCS sender is a name for an RCS agent in AWS End User Messaging, plus the number used for SMS fallback. Senders are registered per project with the [admin credential](#admin-api): all projects share one AWS account, so a project that could register its own sender could send as another project's brand. See [aws-rcs.md](./aws-rcs.md).
+
+### PUT /v1/admin/projects/:projectId/rcs/senders/:name
+
+Create or replace a sender. `name` uses `a-z`, `0-9`, `_` and `-` (up to 64 characters).
+
+**Body**
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `provider` | Yes | `aws` |
+| `originationIdentity` | Yes | RCS agent (`rcs-…`) or pool (`pool-…`), as an id or ARN |
+| `fallbackIdentity` | No | Phone number, sender ID or its id/ARN, for SMS fallback. Without it only a pool can fall back |
+| `configurationSet` | No | Configuration set that publishes delivery events |
+
+**Success response**: `201` when created, `200` when replaced
+
+```json
+{
+  "projectId": "tenant-acme",
+  "name": "notices",
+  "provider": "aws",
+  "originationIdentity": "rcs-a1b2c3d4",
+  "fallbackIdentity": "+15551234567",
+  "configurationSet": "maritaca",
+  "created": true
+}
+```
+
+- `400` when the name or the body is invalid (`message` says why). The identities are not checked against AWS.
+- `500` when `INTEGRATION_ENCRYPTION_KEY` is not configured.
+
+### GET /v1/admin/projects/:projectId/rcs/senders
+
+List a project's senders: `{ "projectId", "senders": [ … ] }`, each one with `name` and the fields above.
+
+### DELETE /v1/admin/projects/:projectId/rcs/senders/:name
+
+Remove one sender: `{ "projectId", "name", "status": "deleted" }`. `404` when the name is not registered.
+
+### GET /v1/integrations/rcs/senders
+
+With a project API key, list the project's own senders, without AWS identities:
+
+```json
+{ "senders": [{ "name": "notices", "provider": "aws", "fallback": true }] }
+```
+
+`fallback` tells whether messages from this sender can fall back to SMS.
 
 ## Admin API
 
@@ -383,6 +458,17 @@ Receives Resend delivery events (e.g. `email.delivered`, `email.bounced`) to upd
 - `400`: Missing or invalid Svix headers, or invalid signature.
 - `503`: `RESEND_WEBHOOK_SECRET` not configured.
 
+### POST /webhooks/aws/rcs
+
+Receives RCS and fallback SMS events that AWS End User Messaging publishes to an SNS topic. No API key: a request is accepted when its topic is listed in `AWS_RCS_EVENTS_TOPIC_ARN` **and** its SNS signature (version 1 or 2) is valid. Subscriptions of listed topics are confirmed automatically. Keep raw message delivery off, because it removes the signature. Setup: [aws-rcs.md](./aws-rcs.md).
+
+**Responses**
+
+- `200`: received (also when the event is not about a message of this deployment).
+- `400`: not an SNS message.
+- `403`: topic not listed, or invalid signature.
+- `503`: `AWS_RCS_EVENTS_TOPIC_ARN` not configured, or SNS could not be reached to verify or confirm. SNS retries.
+
 ## Supported channels
 
 | Channel        | Value in `channels` array |
@@ -390,6 +476,7 @@ Receives Resend delivery events (e.g. `email.delivered`, `email.bounced`) to upd
 | Email          | `email`                   |
 | Slack          | `slack`                   |
 | SMS            | `sms`                     |
+| RCS            | `rcs`                     |
 | WhatsApp       | `whatsapp`                |
 | Telegram       | `telegram`                |
 | Microsoft Teams | `teams`                  |

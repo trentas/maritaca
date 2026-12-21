@@ -102,6 +102,7 @@ export interface GetMessageOptions {
 /** Provider status per channel/provider (e.g. Resend last_event) */
 export type ProviderStatus = {
   email?: { resend?: { last_event: string } }
+  rcs?: { aws?: { last_event: string } }
 }
 
 /**
@@ -165,6 +166,11 @@ export async function getMessage(
         break
       }
     }
+  }
+  // Only an accepted send has an external id, so failed retries are left out
+  const rcsAttempt = messageAttempts.find((a) => a.provider === 'aws-rcs' && a.externalId)
+  if (rcsAttempt) {
+    providerStatus.rcs = { aws: { last_event: rcsAttempt.providerLastEvent ?? 'sent' } }
   }
 
   return {
