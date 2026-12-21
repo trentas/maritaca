@@ -2,17 +2,87 @@
 
 The `rcs` channel sends branded messages to the phone's native messaging app: verified name and logo, cards, buttons, and delivery and read receipts. When the phone cannot receive RCS, AWS sends an SMS instead.
 
-RCS for Business is always sent by a brand, never by a person or a phone number. The sender is an **RCS agent**, and the person sees the agent's name and logo. A deployment that sends for several brands needs one agent per brand.
+RCS for Business is always sent by a brand, never by a person or a phone number. The sender is an **RCS agent**, and the person sees the agent's name and logo. A deployment that sends for several brands needs at least one agent per brand.
 
 ## 1. Create the RCS agent
 
-Do this for each brand, in the [AWS End User Messaging console](https://console.aws.amazon.com/sms-voice/home) → **RCS agents**:
+Repeat this section for each agent. It ends with a message sent by AWS alone, without Maritaca, so that a later problem is easier to place.
 
-1. Create the agent and its **testing registration** (display name, logo, use case). It can send to registered test devices without carrier approval.
-2. Add your phone as a test device and accept the invitation on it.
-3. When the test works, submit a **country launch registration** for each country.
+### Before you start
 
-See [Getting started with RCS](https://docs.aws.amazon.com/sms-voice/latest/userguide/rcs-getting-started.html).
+Decide how many agents you need. Each one belongs to one brand and has one **use case**, which limits what it may send:
+
+| Use case | For | Not allowed |
+|----------|-----|-------------|
+| OTP | Login and confirmation codes | Updates, offers |
+| Transactional | Alerts, confirmations, account and order updates | Offers, discounts |
+| Promotional | Offers and marketing | Codes, urgent notices |
+| Multi-use | Transactional and promotional together | Codes, password resets |
+
+A brand that sends login codes and order updates needs two agents. In Maritaca they become two senders, such as `login` and `notices`. For Brazil, avoid Multi-use: Sinch, another RCS provider, [lists it as not accepted there](https://support.sinch.com/hc/en-us/articles/53318924500627-Sinch-RCS-Registration-Launch-Guide).
+
+Have these ready, because some of them cannot be changed after you submit:
+
+- **Display name** and a short **description** of the brand
+- **Logo**: 224 × 224 pixels, PNG with transparency, under 50 KB
+- **Banner**: 1440 × 448 pixels, PNG or JPEG, under 200 KB. Only Android shows it
+- **Brand color**: hex code with a contrast of at least 4.5:1 against white. A lower contrast can get the agent refused
+- A **phone with RCS on**: Android with RCS enabled in the messaging app, or iPhone with iOS 18 or later. The carrier must support RCS too
+
+### Create the agent and its testing registration
+
+1. Open the [AWS End User Messaging console](https://console.aws.amazon.com/sms-voice/home) and select the region you will use in `AWS_RCS_REGION`.
+2. Go to **Configurations** → **RCS agents** → **Create RCS Agent**, read the introduction and choose **Next**.
+3. On **Agent details**, fill in:
+   - **Friendly name**: internal label, not shown to recipients
+   - **Deletion protection**: turn it on. Deleting an agent cannot be undone and disables it in every country
+   - **Brand information**: display name, description and use case
+   - **Brand assets**: logo, banner and brand color
+4. On **Compliance keywords**, review the keywords and automatic replies. AWS answers them by itself, and Maritaca does not receive replies.
+5. On **Review**, choose **Validate and submit**.
+
+The testing registration is usually approved within minutes. Copy the agent id (`rcs-…`), which is the `originationIdentity` in [section 5](#5-configure-maritaca).
+
+### Add your phone as a test device
+
+Until the agent is launched in a country, it only reaches test devices.
+
+1. Open the agent and go to **Testing** → **RBM tester management** → **Add RBM tester**.
+2. Enter the number in E.164 format (`+5511999999999`) and choose **Send verification code**.
+3. Wait for an RCS message from **RBM Tester Management**. It can take up to 20 minutes.
+4. Tap **Make me a tester**.
+
+On an iPhone the invitation may be under **Filters** → **Unknown Senders**. If it does not arrive in 20 minutes, check that RCS and mobile data are on, remove the device and add it again.
+
+### Send a first message without Maritaca
+
+In the console, go to **Testing** → **Outbound test messages**, choose the device, write a text and choose **Send test message**. Test messages are charged like any other.
+
+Then send one with the AWS CLI (a recent version 2). It calls the same API as Maritaca, so use the credentials that the worker will use, with the permissions from [section 3](#3-permissions):
+
+```bash
+aws pinpoint-sms-voice-v2 send-rcs-message \
+  --region us-east-1 \
+  --destination-phone-number +5511999999999 \
+  --origination-identity rcs-a1b2c3d4 \
+  --rcs-message-content '{"Content":{"TextMessage":{"Body":"Hello from RCS"}}}'
+```
+
+If the message arrives, the agent, the phone and the permissions are fine, and a later failure to send is most likely in the Maritaca configuration.
+
+| Problem | Check |
+|---------|-------|
+| `AccessDeniedException` | The IAM policy, and which credentials the CLI is using (`aws sts get-caller-identity`) |
+| `ResourceNotFoundException` | The agent id and the region |
+| Accepted, but nothing arrives | The phone accepted the invitation, RCS is on, and it has a data connection |
+
+### Launch in each country
+
+When the test works, submit a **country launch registration** for each country. The form starts with the data of the testing registration, and asks for examples of the messages.
+
+Each carrier approves the agent separately, and it can send to a carrier's customers as soon as that carrier approves. Follow the progress in the agent's **Country launch status** tab. AWS says to expect several months in general, so start early.
+
+See [Launching RCS in countries](https://docs.aws.amazon.com/sms-voice/latest/userguide/rcs-country-launch.html) and [Getting started with RCS](https://docs.aws.amazon.com/sms-voice/latest/userguide/rcs-getting-started.html).
 
 ### Brazil
 
