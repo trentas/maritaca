@@ -43,8 +43,20 @@ describe('sensitive and expiresAt validation', () => {
     expect(issuesOf({ scheduleAt: at, expiresAt: at })).toEqual(['expiresAt'])
   })
 
-  it('accepts sensitive only for sms', () => {
+  it('requires an RCS ttl when a fallback is asked for along with a deadline', () => {
+    const rcs = (overrides: object, extra: object = { expiresAt: '2030-01-01T00:00:00Z' }) =>
+      issuesOf({ channels: ['rcs'], recipient: { rcs: { phoneNumber: PHONE } }, overrides: { rcs: overrides }, ...extra })
+    expect(rcs({ fallback: {} })).toEqual(['overrides.rcs.ttl'])
+    expect(rcs({ fallback: {}, ttl: 60 })).toEqual([])
+    expect(rcs({ fallback: false })).toEqual([])
+    expect(rcs({})).toEqual([])
+    expect(rcs({ fallback: {} }, {})).toEqual([])
+  })
+
+  it('accepts sensitive only for sms and rcs', () => {
     expect(issuesOf({ sensitive: true })).toEqual([])
+    expect(issuesOf({ sensitive: true, channels: ['rcs'] })).toEqual([])
+    expect(issuesOf({ sensitive: true, channels: ['sms', 'whatsapp'] })).toEqual(['sensitive'])
     expect(issuesOf({ sensitive: true, channels: ['sms', 'email'] })).toEqual(['sensitive'])
     expect(issuesOf({ sensitive: 'true' })).toEqual(['sensitive'])
   })
@@ -82,6 +94,35 @@ describe('redactEnvelope', () => {
     })
     expect(envelope.payload.text).toBe(TEXT)
   })
+
+  it('drops the content that RCS carries in overrides', () => {
+    const stored = redactEnvelope(
+      validateEnvelope({
+        ...base,
+        channels: ['rcs'],
+        recipient: { rcs: { phoneNumber: PHONE } },
+        overrides: {
+          rcs: {
+            sender: 'login',
+            ttl: 60,
+            fallback: { text: TEXT },
+            mediaUrl: 'https://example.com/654321.png',
+            card: { title: TEXT, description: TEXT },
+            suggestions: [{ type: 'openUrl', text: '654321', url: 'https://example.com/?code=654321' }],
+          },
+        },
+        sensitive: true,
+      }),
+    )
+    expect(stored.recipient).toEqual({ rcs: { phoneNumber: '+1***006' } })
+    expect(stored.overrides).toEqual({ rcs: { sender: 'login', ttl: 60, fallback: {} } })
+    expect(JSON.stringify(stored)).not.toMatch(/654321|5005550006/)
+  })
+
+  it('keeps an RCS fallback that was turned off as such', () => {
+    const envelope = { ...base, channels: ['rcs'], overrides: { rcs: { fallback: false } }, sensitive: true }
+    expect(redactEnvelope(validateEnvelope(envelope)).overrides).toEqual({ rcs: { fallback: false } })
+  })
 })
 
 describe('redactProviderError', () => {
@@ -101,6 +142,18 @@ describe('redactProviderError', () => {
       message: REDACTED,
       details: { name: 'Throttling' },
     })
+  })
+})
+
+describe('redactProviderError on rcs', () => {
+  it('keeps the AWS exception and reason, unless they look like something else', () => {
+    const details = { sender: 'login', awsError: 'ValidationException', reason: 'FIELD_VALIDATION_FAILED' }
+    expect(redactProviderError({ code: 'RCS_INVALID_REQUEST', message: TEXT, details })).toEqual({
+      code: 'RCS_INVALID_REQUEST',
+      message: REDACTED,
+      details: { awsError: 'ValidationException', reason: 'FIELD_VALIDATION_FAILED' },
+    })
+    expect(redactProviderError({ message: TEXT, details: { awsError: TEXT, reason: '654321' } })).toEqual({ message: REDACTED })
   })
 })
 

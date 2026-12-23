@@ -253,6 +253,51 @@ describe('AwsRcsProvider', () => {
     })
   })
 
+  describe('deadline (expiresAt)', () => {
+    const NOW = Date.parse('2030-01-01T00:00:00Z')
+    const inSeconds = (seconds: number) => ({ expiresAt: new Date(NOW + seconds * 1000) })
+    beforeEach(() => {
+      vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('stops RCS at the deadline and sends no SMS after it', async () => {
+      const result = await send(envelope(undefined, inSeconds(300)))
+      expect(sentInput().TimeToLive).toBe(300)
+      expect(sentInput().FallbackConfiguration).toBeUndefined()
+      expect(result.data).toMatchObject({ fallback: false })
+    })
+
+    it('keeps the SMS when the ttl ends before the deadline', async () => {
+      const result = await send(envelope({ ttl: 60 }, inSeconds(300)))
+      expect(sentInput().TimeToLive).toBe(60)
+      expect(sentInput().FallbackConfiguration).toMatchObject({ MessageBody: SECRET_TEXT })
+      expect(result.data).toMatchObject({ fallback: true })
+    })
+
+    it('drops the SMS on a late retry, even when it was asked for', async () => {
+      const prepared = provider.prepare(envelope({ ttl: 60, fallback: {} }, inSeconds(300)))
+      vi.setSystemTime(NOW + 250_500)
+      await provider.send(prepared, { messageId: 'msg-1', credentials })
+      expect(sentInput().TimeToLive).toBe(49)
+      expect(sentInput().FallbackConfiguration).toBeUndefined()
+    })
+
+    it('reads the deadline as the ISO string stored in the queue', async () => {
+      await send(JSON.parse(JSON.stringify(envelope({ ttl: 600 }, inSeconds(300)))))
+      expect(sentInput().TimeToLive).toBe(300)
+    })
+
+    it('stays within what AWS accepts', async () => {
+      await send(envelope(undefined, inSeconds(0.4)))
+      await send(envelope(undefined, inSeconds(400_000)))
+      expect(sentInput(0).TimeToLive).toBe(1)
+      expect(sentInput(1).TimeToLive).toBe(172800)
+    })
+  })
+
   describe('senders', () => {
     it.each([
       ['an unknown name', 'ghost', credentials, 'RCS_SENDER_NOT_FOUND'],

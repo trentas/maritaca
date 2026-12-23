@@ -355,11 +355,20 @@ export const envelopeSchema = z
       })
       .optional(),
   })
-  .refine((envelope) => !envelope.sensitive || envelope.channels.every((channel) => channel === 'sms'), {
-    // The guarantee depends on each provider's logs and errors, reviewed only for SMS
-    message: 'sensitive messages support only the "sms" channel',
+  .refine((envelope) => !envelope.sensitive || envelope.channels.every((channel) => channel === 'sms' || channel === 'rcs'), {
+    // The guarantee depends on each provider's logs and errors, reviewed only for these
+    message: 'sensitive messages support only the "sms" and "rcs" channels',
     path: ['sensitive'],
   })
+  .refine(
+    ({ channels, expiresAt, overrides }) =>
+      !channels.includes('rcs') || !expiresAt || !overrides?.rcs?.fallback || overrides.rcs.ttl !== undefined,
+    {
+      // The SMS goes out when the RCS ttl ends, which by default is the deadline itself
+      message: 'overrides.rcs.fallback with expiresAt needs overrides.rcs.ttl, so the SMS can arrive before the deadline',
+      path: ['overrides', 'rcs', 'ttl'],
+    },
+  )
   .refine(
     ({ scheduleAt, expiresAt }) => !scheduleAt || !expiresAt || scheduleAt.getTime() < expiresAt.getTime(),
     { message: 'expiresAt must be after scheduleAt', path: ['expiresAt'] },

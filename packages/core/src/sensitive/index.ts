@@ -13,9 +13,19 @@ export const REDACTED = '[redacted]'
 export function redactEnvelope(envelope: Envelope): Envelope {
   if (!envelope.sensitive) return envelope
 
-  const maskRecipient = (recipient: Recipient): Recipient =>
-    recipient.sms ? { sms: { phoneNumber: maskPhone(recipient.sms.phoneNumber) } } : {}
+  const maskRecipient = ({ sms, rcs }: Recipient): Recipient => ({
+    ...(sms && { sms: { phoneNumber: maskPhone(sms.phoneNumber) } }),
+    ...(rcs && { rcs: { phoneNumber: maskPhone(rcs.phoneNumber) } }),
+  })
   const { idempotencyKey, sender, recipient, channels, payload, overrides, scheduleAt, priority, expiresAt } = envelope
+
+  const { sms, rcs } = overrides ?? {}
+  // Cards, buttons, media and the fallback text are content too
+  const safeRcs = rcs && {
+    ...(rcs.sender && { sender: rcs.sender }),
+    ...(rcs.ttl && { ttl: rcs.ttl }),
+    ...(rcs.fallback !== undefined && { fallback: rcs.fallback && {} }),
+  }
 
   return {
     idempotencyKey,
@@ -24,7 +34,7 @@ export function redactEnvelope(envelope: Envelope): Envelope {
     channels,
     payload: { text: REDACTED },
     metadata: { textLength: payload.text.length },
-    ...(overrides?.sms && { overrides: { sms: overrides.sms } }),
+    ...((sms || safeRcs) && { overrides: { ...(sms && { sms }), ...(safeRcs && { rcs: safeRcs }) } }),
     ...(scheduleAt && { scheduleAt }),
     ...(priority && { priority }),
     sensitive: true,
@@ -38,6 +48,11 @@ export function redactProviderError(error: NonNullable<ProviderResponse['error']
   const details: Record<string, unknown> = Object.fromEntries(
     Object.entries({ twilioCode, twilioStatus, statusCode, status }).filter(([, value]) => typeof value === 'number'),
   )
+  // Exception name and reason from the rcs channel. Letters only: a one-time code cannot pass as one
+  for (const key of ['awsError', 'reason'] as const) {
+    const value = error.details?.[key]
+    if (typeof value === 'string' && /^[A-Za-z_]{1,64}$/.test(value)) details[key] = value
+  }
   // AWS passes the exception itself: its name (Throttling, OptedOut…) is a code, not content
   if (error.details instanceof Error) details.name = error.details.name
   return {
