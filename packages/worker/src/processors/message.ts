@@ -6,15 +6,44 @@ import {
   attempts,
   events,
   isFatalProviderError,
+  isExpired,
+  redactProviderError,
   type DbClient,
   type Logger,
 } from '@maritaca/core'
 import { IntegrationService } from '@maritaca/core/integrations'
 import { createId } from '@paralleldrive/cuid2'
 import { providerRegistry } from '../providers/registry.js'
-import type { Envelope, Channel } from '@maritaca/core'
+import type { Envelope, Channel, MessageStatus } from '@maritaca/core'
 
 const tracer = trace.getTracer('maritaca-worker', '1.0')
+
+/** The deadline passed after the attempt had started: stop without calling the provider */
+class MessageExpiredError extends Error {
+  constructor() {
+    super('Message expired before dispatch')
+    this.name = 'MessageExpiredError'
+  }
+}
+
+/** Error whose message is already free of content when the message is sensitive */
+class SafeError extends Error {}
+
+/**
+ * An unexpected error of a sensitive message, without the original text: it is
+ * stored in the database, in the queue and in spans, and may quote the content.
+ */
+function withoutContent(error: unknown): Error {
+  if (
+    error instanceof UnrecoverableError ||
+    error instanceof MessageExpiredError ||
+    error instanceof SafeError
+  ) {
+    return error
+  }
+  const name = error instanceof Error ? error.name : 'Error'
+  return new SafeError(`Sensitive message failed (${name})`)
+}
 
 export interface MessageJobData {
   messageId: string
@@ -68,6 +97,14 @@ export async function processMessageJob(
             `Message scheduled for ${new Date(envelope.scheduleAt).toISOString()}, ${Math.round(remainingMs / 1000)}s remaining`,
           )
         }
+      }
+
+      // Checked on every run, so it also covers retries. Returning (instead of
+      // throwing) completes the job: there is nothing left to retry.
+      if (isExpired(envelope)) {
+        await markMessageExpired(db, messageId, channel, jobLogger)
+        span.setAttribute('message.expired', true)
+        return
       }
 
       jobLogger.debug('Processing message job')
@@ -144,7 +181,17 @@ export async function processMessageJob(
 
         // Send message (external I/O - most important to trace)
         const response = await traceOperation(span, 'send', async (sendSpan) => {
-          const result = await provider.send(prepared, { messageId, credentials })
+          // Again, right before the I/O: the queries above may have waited on the database
+          if (isExpired(envelope)) throw new MessageExpiredError()
+
+          let result = await provider
+            .send(prepared, { messageId, credentials, ...(envelope.sensitive && { sensitive: true }) })
+            .catch((error: unknown) => {
+              throw envelope.sensitive ? withoutContent(error) : error
+            })
+          if (envelope.sensitive && result.error) {
+            result = { ...result, error: redactProviderError(result.error) }
+          }
           sendSpan.setAttribute('send.success', result.success)
           if (result.externalId) {
             sendSpan.setAttribute('send.externalId', result.externalId)
@@ -220,14 +267,20 @@ export async function processMessageJob(
             { attemptId, errorCode: response.error.code, isFatal: false },
             'Message failed with transient error - will retry',
           )
-          throw new Error(`Provider error: ${response.error.message}`)
+          throw new SafeError(
+            envelope.sensitive
+              ? `Provider error: ${response.error.message} (code: ${response.error.code})`
+              : `Provider error: ${response.error.message}`,
+          )
         }
         
         span.setStatus({ code: SpanStatusCode.OK })
         jobLogger.info({ attemptId, success: response.success }, 'Message processed successfully')
-      } catch (error: any) {
+      } catch (caught: any) {
+        const error = envelope.sensitive ? withoutContent(caught) : caught
         // Check if this is already an UnrecoverableError (fatal error already handled)
         const isUnrecoverable = error instanceof UnrecoverableError
+        const expired = error instanceof MessageExpiredError
         
         jobLogger.error(
           { attemptId, err: error, isUnrecoverable },
@@ -259,6 +312,12 @@ export async function processMessageJob(
             })
           })
         })
+
+        if (expired) {
+          await markMessageExpired(db, messageId, channel, jobLogger)
+          span.setAttribute('message.expired', true)
+          return
+        }
 
         // Update message status
         await traceOperation(span, 'updateMessageStatus', async () => {
@@ -302,6 +361,50 @@ async function traceOperation<T>(
 }
 
 /**
+ * Close a message whose deadline passed. If another channel (or an earlier
+ * attempt) did deliver, the message stays as partially delivered.
+ */
+async function markMessageExpired(
+  db: DbClient,
+  messageId: string,
+  channel: Channel,
+  logger: Logger,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [lockedMessage] = await tx
+      .select()
+      .from(messages)
+      .where(eq(messages.id, messageId))
+      .for('update')
+
+    if (!lockedMessage) {
+      logger.warn({ messageId }, 'Message not found for status update')
+      return
+    }
+
+    const messageAttempts = await tx
+      .select()
+      .from(attempts)
+      .where(eq(attempts.messageId, messageId))
+    const delivered = messageAttempts.some((a) => a.status === 'succeeded')
+
+    await tx
+      .update(messages)
+      .set({ status: delivered ? 'partially_delivered' : 'expired', updatedAt: new Date() })
+      .where(eq(messages.id, messageId))
+
+    await tx.insert(events).values({
+      id: createId(),
+      messageId,
+      type: 'message.expired',
+      channel,
+    })
+  })
+
+  logger.warn({ messageId, channel }, 'Message expired before dispatch, provider not called')
+}
+
+/**
  * Update message status based on attempt results
  * Uses a transaction with row-level lock to prevent race conditions
  */
@@ -333,10 +436,13 @@ async function updateMessageStatus(
     const succeeded = messageAttempts.filter((a) => a.status === 'succeeded').length
     const failed = messageAttempts.filter((a) => a.status === 'failed').length
 
-    let status: 'pending' | 'queued' | 'processing' | 'delivered' | 'failed' | 'partially_delivered'
+    let status: MessageStatus
     let eventType: 'message.delivered' | 'message.failed' | null = null
 
-    if (succeeded === total && total > 0) {
+    if (lockedMessage.status === 'expired') {
+      // Another channel already expired: an expired channel has no successful attempt to count
+      status = succeeded > 0 ? 'partially_delivered' : 'expired'
+    } else if (succeeded === total && total > 0) {
       status = 'delivered'
       // Only emit if status is changing
       if (lockedMessage.status !== 'delivered') {

@@ -287,4 +287,11 @@ export interface Envelope {
   scheduleAt?: Date
   /** Message priority */
   priority?: MessagePriority
+  /**
+   * Content must not outlive delivery (e.g. one-time codes). Only a redacted
+   * envelope is stored, and errors, logs and spans carry no content. SMS only.
+   */
+  sensitive?: boolean
+  /** Absolute deadline: past it, no provider is called and the message ends as `expired` */
+  expiresAt?: Date
 }
