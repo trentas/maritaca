@@ -9,6 +9,8 @@ export interface SendMessageResponse {
   messageId: string
   status: string
   channels: string[]
+  /** Present when the server accepted the message as sensitive. Older servers ignore the field. */
+  sensitive?: boolean
 }
 
 export interface GetMessageResponse {

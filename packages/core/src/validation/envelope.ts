@@ -334,19 +334,36 @@ export const messagePrioritySchema = z.enum(['low', 'normal', 'high'])
 /**
  * Complete envelope validation schema
  */
-export const envelopeSchema = z.object({
-  idempotencyKey: z.string().min(1, 'Idempotency key is required'),
-  sender: senderSchema,
-  recipient: z.union([recipientSchema, z.array(recipientSchema).min(1)]),
-  channels: z
-    .array(channelSchema)
-    .min(1, 'At least one channel is required'),
-  payload: payloadSchema,
-  metadata: z.record(z.string(), z.any()).optional(),
-  overrides: channelOverridesSchema.optional(),
-  scheduleAt: z.coerce.date().optional(),
-  priority: messagePrioritySchema.optional(),
-})
+export const envelopeSchema = z
+  .object({
+    idempotencyKey: z.string().min(1, 'Idempotency key is required'),
+    sender: senderSchema,
+    recipient: z.union([recipientSchema, z.array(recipientSchema).min(1)]),
+    channels: z
+      .array(channelSchema)
+      .min(1, 'At least one channel is required'),
+    payload: payloadSchema,
+    metadata: z.record(z.string(), z.any()).optional(),
+    overrides: channelOverridesSchema.optional(),
+    scheduleAt: z.coerce.date().optional(),
+    priority: messagePrioritySchema.optional(),
+    sensitive: z.boolean().optional(),
+    // Not z.coerce.date(): it turns null into 1970, which would silently expire the message
+    expiresAt: z
+      .union([z.date(), z.iso.datetime({ offset: true }).transform((value) => new Date(value))], {
+        error: 'expiresAt must be an ISO 8601 date-time with timezone',
+      })
+      .optional(),
+  })
+  .refine((envelope) => !envelope.sensitive || envelope.channels.every((channel) => channel === 'sms'), {
+    // The guarantee depends on each provider's logs and errors, reviewed only for SMS
+    message: 'sensitive messages support only the "sms" channel',
+    path: ['sensitive'],
+  })
+  .refine(
+    ({ scheduleAt, expiresAt }) => !scheduleAt || !expiresAt || scheduleAt.getTime() < expiresAt.getTime(),
+    { message: 'expiresAt must be after scheduleAt', path: ['expiresAt'] },
+  )
 
 /**
  * Validate an envelope against the schema

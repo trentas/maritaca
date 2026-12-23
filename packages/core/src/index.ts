@@ -63,6 +63,9 @@ export {
   hashPii,
 } from './logger/masking.js'
 
+// Sensitive messages and expiration
+export { REDACTED, redactEnvelope, redactProviderError, isExpired } from './sensitive/index.js'
+
 // Audit
 export {
   AuditService,

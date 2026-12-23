@@ -19,6 +19,8 @@ export interface SendOptions {
   messageId?: string
   /** Per-tenant credentials from integration store (null = use env fallback) */
   credentials?: Record<string, string> | null
+  /** Keep content, recipient and provider error text out of logs, spans and the response */
+  sensitive?: boolean
 }
 
 /**
