@@ -52,6 +52,24 @@ JSON object validated by the core schema (Zod). Main fields:
 | `overrides`       | object                  | No       | Per-channel overrides. |
 | `scheduleAt`      | string (ISO 8601)       | No       | Scheduled send time. |
 | `priority`        | string                  | No       | `low`, `normal`, `high`. |
+| `sensitive`       | boolean                 | No       | Content must not outlive delivery, e.g. one-time codes. `sms` channel only. See below. |
+| `expiresAt`       | string (ISO 8601 with timezone) | No | Absolute deadline. Past it, no provider is called and the message ends as `expired`. Must be after `scheduleAt`. |
+
+**Sensitive messages and expiration**
+
+With `sensitive: true`:
+
+| Where | What is kept |
+|-------|--------------|
+| `messages`, `events` and `GET /v1/messages/:id` | `idempotencyKey`, `sender`, channels, SMS overrides, dates, masked phone number and `metadata.textLength`. `payload.text` becomes `[redacted]`; `title`, `html`, the original `metadata` and other recipient fields are dropped. |
+| Provider errors (attempts, events, logs, spans) | Only error codes. The provider's message is replaced by `[redacted]`. |
+| Queue job (Redis) | Full content until the job finishes. It is removed on success, final failure or expiration. |
+
+The content stays in Redis while the job waits, including when no worker is running: the deadline is checked when a worker picks the job. Restrict access to Redis and consider its persistence files and backups. The SMS provider keeps its own records. Do not put the content in `idempotencyKey` or `sender`.
+
+The `201` response carries `sensitive: true` when the server honors the field. Servers older than this feature ignore it silently, so check the response.
+
+`expiresAt` works with or without `sensitive`, on every channel. It is checked before the first dispatch and before each retry. A request already handed to the provider is not recalled. If another channel had already delivered, the message ends as `partially_delivered`, with a `message.expired` event for the channel that expired.
 
 **Sender**
 

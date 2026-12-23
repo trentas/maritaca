@@ -9,6 +9,7 @@ export type EventType =
   | 'attempt.failed'
   | 'message.delivered'
   | 'message.failed'
+  | 'message.expired'
 
 /**
  * Base event structure
@@ -40,6 +41,7 @@ export type MessageStatus =
   | 'delivered'
   | 'failed'
   | 'partially_delivered'
+  | 'expired'
 
 /**
  * Attempt status values
