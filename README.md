@@ -493,6 +493,8 @@ Automatic partition maintenance via BullMQ:
 - Drops old partitions (default: after 12 months)
 - Configurable via `AUDIT_RETENTION_MONTHS`
 
+Messages sent with `sensitive: true` are deleted after `SENSITIVE_RETENTION_DAYS`, with their attempts and events. Unset, the default, keeps them. Audit logs are not affected.
+
 ### Configuration
 
 ```bash

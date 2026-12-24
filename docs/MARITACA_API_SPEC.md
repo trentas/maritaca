@@ -67,6 +67,8 @@ With `sensitive: true`:
 
 The content stays in Redis while the job waits, including when no worker is running: the deadline is checked when a worker picks the job. Restrict access to Redis and consider its persistence files and backups. The SMS provider keeps its own records. Do not put the content in `idempotencyKey` or `sender`.
 
+What is kept stays until the operator's retention period, `SENSITIVE_RETENTION_DAYS` in the worker. After that, the message returns `404` and its `idempotencyKey` can be used again. Unset, the default, keeps it with no time limit.
+
 The `201` response carries `sensitive: true` when the server honors the field. Servers older than this feature ignore it silently, so check the response.
 
 `expiresAt` works with or without `sensitive`, on every channel. It is checked before the first dispatch and before each retry. A request already handed to the provider is not recalled. If another channel had already delivered, the message ends as `partially_delivered`, with a `message.expired` event for the channel that expired.
