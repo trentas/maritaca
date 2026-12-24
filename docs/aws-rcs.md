@@ -217,7 +217,7 @@ await maritaca.messages.send({
 - **Sender**: optional when the project has exactly one. An unknown name fails without retries. Maritaca never picks another sender, because that would show another brand.
 - **Card or text**: with `mediaUrl` or `card` the message is a card. Otherwise it is text, with `payload.title` on top.
 - **Fallback**: on by default when the sender has an SMS identity. The SMS is `title: text` plus the button URLs, unless you set `fallback.text`. Use `fallback: false` to turn it off.
-- **Codes that expire**: set `ttl` to 30 to 60 seconds, so that the SMS goes out while the code is still valid.
+- **Codes that expire**: set `ttl` to 30 to 60 seconds, so that the SMS goes out while the code is still valid. Send `expiresAt` too: past it, neither RCS nor the SMS goes out. And send `sensitive: true`, so that the code is not stored.
 - **Channels**: do not use `['rcs', 'sms']` as a fallback. Channels are sent in parallel, and the person would get both.
 - **Orientation**: prefer `vertical`. iOS crops the image of horizontal cards.
 - **Media**: URLs must be public and `https`.

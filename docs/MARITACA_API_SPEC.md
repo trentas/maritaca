@@ -52,6 +52,30 @@ JSON object validated by the core schema (Zod). Main fields:
 | `overrides`       | object                  | No       | Per-channel overrides. |
 | `scheduleAt`      | string (ISO 8601)       | No       | Scheduled send time. |
 | `priority`        | string                  | No       | `low`, `normal`, `high`. |
+| `sensitive`       | boolean                 | No       | Content must not outlive delivery, e.g. one-time codes. `sms` and `rcs` channels only. See below. |
+| `expiresAt`       | string (ISO 8601 with timezone) | No | Absolute deadline. Past it, no provider is called and the message ends as `expired`. Must be after `scheduleAt`. |
+
+**Sensitive messages and expiration**
+
+With `sensitive: true`:
+
+| Where | What is kept |
+|-------|--------------|
+| `messages`, `events` and `GET /v1/messages/:id` | `idempotencyKey`, `sender`, channels, SMS overrides, RCS sender and `ttl`, dates, masked phone number and `metadata.textLength`. `payload.text` becomes `[redacted]`; `title`, `html`, RCS cards, buttons, media and fallback text, the original `metadata` and other recipient fields are dropped. |
+| Provider errors (attempts, events, logs, spans) | Only error codes. The provider's message is replaced by `[redacted]`. |
+| Queue job (Redis) | Full content until the job finishes. It is removed on success, final failure or expiration. |
+
+The content stays in Redis while the job waits, including when no worker is running: the deadline is checked when a worker picks the job. Restrict access to Redis and consider its persistence files and backups. The SMS or RCS provider keeps its own records. Do not put the content in `idempotencyKey` or `sender`.
+
+The `201` response carries `sensitive: true` when the server honors the field. Servers older than this feature ignore it silently, so check the response.
+
+`expiresAt` works with or without `sensitive`, on every channel. It is checked before the first dispatch and before each retry. A request already handed to the provider is not recalled. If another channel had already delivered, the message ends as `partially_delivered`, with a `message.expired` event for the channel that expired.
+
+On `rcs`, the deadline also limits what AWS does after accepting the message:
+
+- `overrides.rcs.ttl` is shortened to the time left, so AWS stops trying at `expiresAt`.
+- AWS sends the SMS fallback when the `ttl` ends. To keep an expired SMS from going out, the fallback is used only when `ttl` is set and ends before `expiresAt`. For a code valid for 5 minutes, `ttl: 60` leaves 4 minutes for the SMS.
+- `overrides.rcs.fallback` as an object requires `ttl` when `expiresAt` is set. On a late retry with less time left than `ttl`, only the RCS is sent.
 
 **Sender**
 

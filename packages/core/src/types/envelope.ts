@@ -295,12 +295,13 @@ export interface ChannelOverrides {
     sender?: string
     /**
      * Seconds to try RCS before giving up (1 to 172800). When it expires, the
-     * SMS fallback is sent.
+     * SMS fallback is sent. Never goes past the envelope's `expiresAt`.
      */
     ttl?: number
     /**
      * SMS sent when RCS cannot deliver. On by default when the sender supports
-     * it; `false` turns it off, `text` replaces the generated SMS text.
+     * it; `false` turns it off, `text` replaces the generated SMS text. With
+     * `expiresAt`, it is only sent when `ttl` ends before the deadline.
      */
     fallback?: false | { text?: string }
     /** Image or video (https). The message goes out as a card with this media */
@@ -345,4 +346,11 @@ export interface Envelope {
   scheduleAt?: Date
   /** Message priority */
   priority?: MessagePriority
+  /**
+   * Content must not outlive delivery (e.g. one-time codes). Only a redacted
+   * envelope is stored, and errors, logs and spans carry no content. SMS and RCS only.
+   */
+  sensitive?: boolean
+  /** Absolute deadline: past it, no provider is called and the message ends as `expired` */
+  expiresAt?: Date
 }

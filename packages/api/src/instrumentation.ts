@@ -83,7 +83,9 @@ const sdk = new NodeSDK({
     new HttpInstrumentation({
       ignoreIncomingRequestHook: (req) => isHealthCheck(req.url),
     }),
-    new IORedisInstrumentation(),
+    // Só o nome do comando. O padrão grava os argumentos, e nos scripts do BullMQ
+    // eles incluem o job inteiro: texto e destinatário iriam para o span.
+    new IORedisInstrumentation({ dbStatementSerializer: (command) => command }),
     new BullMQInstrumentation({
       useProducerSpanAsConsumerParent: true,
     }),

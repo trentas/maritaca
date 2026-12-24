@@ -1,7 +1,7 @@
 import { eq, and, sql } from 'drizzle-orm'
 import { createId } from '@paralleldrive/cuid2'
 import type { Envelope } from '@maritaca/core'
-import { messages, attempts, events, type DbClient } from '@maritaca/core'
+import { messages, attempts, events, redactEnvelope, type DbClient } from '@maritaca/core'
 
 export interface CreateMessageResult {
   messageId: string
@@ -35,6 +35,8 @@ export async function createMessage(
   }
 
   const messageId = createId()
+  // Everything stored below uses this copy: a sensitive message keeps its content only in the queue job
+  const storedEnvelope = redactEnvelope(envelope)
 
   // Attempt to insert - ON CONFLICT DO NOTHING handles race conditions
   // Use sql`...` for project_id so the value is always sent (avoids Drizzle omitting undefined)
@@ -44,7 +46,7 @@ export async function createMessage(
       id: messageId,
       projectId: sql`${projectIdStr}` as unknown as string,
       idempotencyKey: envelope.idempotencyKey,
-      envelope,
+      envelope: storedEnvelope,
       status: 'pending',
     })
     .onConflictDoNothing({
@@ -61,7 +63,7 @@ export async function createMessage(
       messageId: message.id,
       type: 'message.accepted',
       payload: {
-        envelope,
+        envelope: storedEnvelope,
       },
     })
 
