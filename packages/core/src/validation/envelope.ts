@@ -1,11 +1,13 @@
 import { z } from 'zod'
 import type { Channel, Envelope } from '../types/envelope.js'
+import { RCS_LIMITS } from '../rcs/limits.js'
+import { RCS_SENDER_NAME_PATTERN } from '../rcs/senders.js'
 import { TEAMS_MAX_PAYLOAD_BYTES, TEAMS_WEBHOOK_NAME_PATTERN } from '../teams/workflows.js'
 
 /**
  * Channel schema
  */
-export const channelSchema = z.enum(['email', 'slack', 'push', 'web', 'sms', 'whatsapp', 'telegram', 'teams'])
+export const channelSchema = z.enum(['email', 'slack', 'push', 'web', 'sms', 'whatsapp', 'telegram', 'teams', 'rcs'])
 
 /**
  * Sender schema
@@ -46,6 +48,15 @@ export const smsRecipientSchema = z.object({
  * WhatsApp recipient schema (E.164 phone number format)
  */
 export const whatsappRecipientSchema = z.object({
+  phoneNumber: z
+    .string()
+    .regex(/^\+[1-9]\d{1,14}$/, 'Phone number must be in E.164 format (e.g., +5511999999999)'),
+})
+
+/**
+ * RCS recipient schema (E.164 phone number format)
+ */
+export const rcsRecipientSchema = z.object({
   phoneNumber: z
     .string()
     .regex(/^\+[1-9]\d{1,14}$/, 'Phone number must be in E.164 format (e.g., +5511999999999)'),
@@ -147,6 +158,7 @@ export const recipientSchema = z.object({
   whatsapp: whatsappRecipientSchema.optional(),
   telegram: telegramRecipientSchema.optional(),
   teams: teamsRecipientSchema.optional(),
+  rcs: rcsRecipientSchema.optional(),
 })
 
 /**
@@ -172,6 +184,60 @@ export const smsMessageTypeSchema = z.enum(['Transactional', 'Promotional'])
  * SMS provider schema
  */
 export const smsProviderSchema = z.enum(['sns', 'twilio'])
+
+/**
+ * URL opened or fetched by an RCS message. AWS refuses plain `http:`. `s3:` is
+ * refused here because every project shares the same AWS account, and it would
+ * let one read objects from the account's buckets.
+ */
+const rcsUrlSchema = z.url({ protocol: /^https$/, error: 'must be an https URL' }).max(RCS_LIMITS.url)
+
+/**
+ * RCS button schema
+ */
+export const rcsSuggestionSchema = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('openUrl'),
+    text: z.string().min(1).max(RCS_LIMITS.suggestionText),
+    url: rcsUrlSchema,
+  }),
+  z.strictObject({
+    type: z.literal('dial'),
+    text: z.string().min(1).max(RCS_LIMITS.suggestionText),
+    phoneNumber: z
+      .string()
+      .regex(/^\+[1-9]\d{1,14}$/, 'Phone number must be in E.164 format (e.g., +5511999999999)'),
+  }),
+])
+
+/**
+ * RCS overrides schema. Strict, so that a misspelled `sender` or `fallback` is
+ * refused instead of silently changing how the message goes out.
+ */
+export const rcsOverridesSchema = z
+  .strictObject({
+    sender: z
+      .string()
+      .regex(RCS_SENDER_NAME_PATTERN, 'RCS sender name must use only a-z, 0-9, "_" and "-" (up to 64 characters)')
+      .optional(),
+    ttl: z.number().int().min(1).max(RCS_LIMITS.ttl).optional(),
+    fallback: z
+      .union([z.literal(false), z.strictObject({ text: z.string().min(1).max(RCS_LIMITS.fallbackText).optional() })])
+      .optional(),
+    mediaUrl: rcsUrlSchema.optional(),
+    card: z
+      .strictObject({
+        title: z.string().min(1).max(RCS_LIMITS.cardTitle).optional(),
+        description: z.string().min(1).max(RCS_LIMITS.cardDescription).optional(),
+        orientation: z.enum(['vertical', 'horizontal']).optional(),
+      })
+      .optional(),
+    suggestions: z.array(rcsSuggestionSchema).min(1).max(RCS_LIMITS.suggestions).optional(),
+  })
+  .refine((rcs) => !(rcs.card || rcs.mediaUrl) || (rcs.suggestions?.length ?? 0) <= RCS_LIMITS.cardSuggestions, {
+    path: ['suggestions'],
+    message: `An RCS card accepts at most ${RCS_LIMITS.cardSuggestions} suggestions`,
+  })
 
 /**
  * Channel overrides schema
@@ -257,6 +323,7 @@ export const channelOverridesSchema = z.object({
       cardVersion: z.string().regex(/^1\.\d{1,2}$/, 'teams.cardVersion must look like "1.4"').optional(),
     })
     .optional(),
+  rcs: rcsOverridesSchema.optional(),
 })
 
 /**

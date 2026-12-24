@@ -1,6 +1,7 @@
 import { MessagesAPI } from './api/messages.js'
 import { SlackAPI } from './api/slack.js'
 import { TeamsAPI } from './api/teams.js'
+import { RcsAPI } from './api/rcs.js'
 
 export interface MaritacaOptions {
   /** API key for authentication */
@@ -16,6 +17,7 @@ export class Maritaca {
   public messages: MessagesAPI
   public slack: SlackAPI
   public teams: TeamsAPI
+  public rcs: RcsAPI
 
   constructor(options: MaritacaOptions) {
     if (!options.apiKey) {
@@ -32,6 +34,7 @@ export class Maritaca {
     this.messages = new MessagesAPI(baseUrl, options.apiKey)
     this.slack = new SlackAPI(baseUrl, options.apiKey)
     this.teams = new TeamsAPI(baseUrl, options.apiKey)
+    this.rcs = new RcsAPI(baseUrl, options.apiKey)
   }
 }
 

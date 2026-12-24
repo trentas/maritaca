@@ -7,6 +7,8 @@ export type {
   WhatsAppRecipient,
   TelegramRecipient,
   TeamsRecipient,
+  RcsRecipient,
+  RcsSuggestion,
   PushRecipient,
   WebPushKeys,
   WebPushRecipient,
@@ -117,6 +119,24 @@ export {
   type TeamsPostResult,
   type PostTeamsWebhookOptions,
 } from './teams/workflows.js'
+
+// RCS
+export {
+  RCS_INTEGRATION_PROVIDER,
+  RCS_SENDER_NAME_PATTERN,
+  checkRcsSender,
+  canRcsSenderFallBack,
+  serializeRcsSender,
+  parseRcsSender,
+  resolveRcsSender,
+  type RcsProviderType,
+  type RcsSender,
+  type AwsRcsSender,
+  type RcsSenderCheck,
+  type RcsSenderResolution,
+} from './rcs/senders.js'
+export { RCS_LIMITS } from './rcs/limits.js'
+export { RCS_DELIVERY_STATUSES, rcsStatusesBefore, type RcsDeliveryStatus } from './rcs/status.js'
 
 // Errors
 export {

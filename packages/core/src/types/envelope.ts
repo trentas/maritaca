@@ -1,7 +1,7 @@
 /**
  * Channel types supported by Maritaca
  */
-export type Channel = 'email' | 'slack' | 'push' | 'web' | 'sms' | 'whatsapp' | 'telegram' | 'teams'
+export type Channel = 'email' | 'slack' | 'push' | 'web' | 'sms' | 'whatsapp' | 'telegram' | 'teams' | 'rcs'
 
 /**
  * Sender information for notifications
@@ -71,6 +71,14 @@ export interface TeamsRecipient {
 }
 
 /**
+ * RCS recipient information (RCS for Business, via AWS End User Messaging)
+ */
+export interface RcsRecipient {
+  /** Phone number in E.164 format (e.g., +5511999999999) */
+  phoneNumber: string
+}
+
+/**
  * Push notification recipient information (via AWS SNS)
  */
 export interface PushRecipient {
@@ -127,6 +135,8 @@ export interface Recipient {
   telegram?: TelegramRecipient
   /** Microsoft Teams recipient (registered webhook name) */
   teams?: TeamsRecipient
+  /** RCS recipient (phone number) */
+  rcs?: RcsRecipient
 }
 
 /**
@@ -155,6 +165,25 @@ export type SnsMessageType = 'Transactional' | 'Promotional'
  * SMS provider types
  */
 export type SmsProviderType = 'sns' | 'twilio'
+
+/**
+ * Button shown with an RCS message
+ */
+export type RcsSuggestion =
+  | {
+      type: 'openUrl'
+      /** Button label (max 25 characters) */
+      text: string
+      /** Page to open (https) */
+      url: string
+    }
+  | {
+      type: 'dial'
+      /** Button label (max 25 characters) */
+      text: string
+      /** Number to call, in E.164 format */
+      phoneNumber: string
+    }
 
 /**
  * Channel-specific overrides for message content
@@ -256,6 +285,35 @@ export interface ChannelOverrides {
     card?: Record<string, unknown>
     /** Adaptive Card version of the generated card (default '1.4') */
     cardVersion?: string
+  }
+  /** RCS-specific overrides */
+  rcs?: {
+    /**
+     * Name of a sender registered for the project. Optional only when the
+     * project has exactly one.
+     */
+    sender?: string
+    /**
+     * Seconds to try RCS before giving up (1 to 172800). When it expires, the
+     * SMS fallback is sent.
+     */
+    ttl?: number
+    /**
+     * SMS sent when RCS cannot deliver. On by default when the sender supports
+     * it; `false` turns it off, `text` replaces the generated SMS text.
+     */
+    fallback?: false | { text?: string }
+    /** Image or video (https). The message goes out as a card with this media */
+    mediaUrl?: string
+    /** Rich card. Title and description default to the payload's title and text */
+    card?: {
+      title?: string
+      description?: string
+      /** Default: 'vertical' */
+      orientation?: 'vertical' | 'horizontal'
+    }
+    /** Buttons (max 11, or 4 with `card` or `mediaUrl`) */
+    suggestions?: RcsSuggestion[]
   }
 }
 
