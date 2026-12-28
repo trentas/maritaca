@@ -133,6 +133,14 @@ if (!result.ok) {
 }
 ```
 
+## RCS
+
+`AwsRcsProvider` (`rcs/aws.ts`) sends through AWS End User Messaging (`SendRcsMessage`). It has no sender of its own: `send()` receives the project's senders as `credentials` and uses the one named in `overrides.rcs.sender`. SMS fallback is part of the same AWS request. See [docs/aws-rcs.md](../../../../docs/aws-rcs.md).
+
+**Environment Variables:**
+- `AWS_RCS_REGION` - Region of the RCS agents (default: `AWS_REGION`)
+- `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` - Omit when using an IAM role
+
 ## OpenTelemetry Integration
 
 All providers include OpenTelemetry tracing:

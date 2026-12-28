@@ -4,6 +4,8 @@ export type {
   Sender,
   Recipient,
   TeamsRecipient,
+  RcsRecipient,
+  RcsSuggestion,
   Payload,
   ChannelOverrides,
   MessagePriority,

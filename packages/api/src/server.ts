@@ -12,9 +12,12 @@ import {
 } from '@maritaca/core'
 import { messageRoutes } from './routes/messages.js'
 import { resendWebhookRoutes } from './routes/webhooks/resend.js'
+import { awsRcsWebhookRoutes } from './routes/webhooks/awsRcs.js'
 import { slackIntegrationRoutes } from './routes/integrations/slack.js'
 import { teamsIntegrationRoutes } from './routes/integrations/teams.js'
+import { rcsIntegrationRoutes } from './routes/integrations/rcs.js'
 import { adminApiKeyRoutes } from './routes/admin/api-keys.js'
+import { adminRcsSenderRoutes } from './routes/admin/rcs-senders.js'
 import { createAuthOnRequestHandler } from './middleware/auth.js'
 import { createQueue } from './services/queue.js'
 import { buildRateLimitOptions } from './rateLimit.js'
@@ -115,9 +118,12 @@ export async function createServer(options: ServerOptions): Promise<FastifyInsta
   // Register routes on same server (no prefix encapsulation) so request.projectId from auth is visible
   await server.register(messageRoutes)
   await server.register(resendWebhookRoutes)
+  await server.register(awsRcsWebhookRoutes)
   await server.register(slackIntegrationRoutes)
   await server.register(teamsIntegrationRoutes)
+  await server.register(rcsIntegrationRoutes)
   await server.register(adminApiKeyRoutes)
+  await server.register(adminRcsSenderRoutes)
 
   // Track health status for metrics
   let currentHealthStatus = 1 // 1 = healthy, 0 = degraded

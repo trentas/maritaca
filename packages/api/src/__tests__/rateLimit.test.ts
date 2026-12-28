@@ -18,6 +18,7 @@ async function buildApp(max: number): Promise<FastifyInstance> {
   await app.register(fastifyRateLimit, buildRateLimitOptions({ max, timeWindow: 60_000 }))
   app.get('/v1/messages/abc', async () => ({ ok: true }))
   app.get('/health', async () => ({ status: 'ok' }))
+  app.post('/webhooks/aws/rcs', async () => ({ received: true }))
   await app.ready()
   return app
 }
@@ -51,6 +52,13 @@ describe('rate limit da api', () => {
     // Mesmo IP do inject, outro projeto: tem o próprio limite.
     expect((await app.inject({ url: '/v1/messages/abc', headers: { 'x-test-project': 'p2' } })).statusCode).toBe(200)
     expect((await app.inject({ url: '/v1/messages/abc', headers: { 'x-test-project': 'p1' } })).statusCode).toBe(429)
+  })
+
+  it('does not limit AWS RCS events', async () => {
+    app = await buildApp(1)
+    for (let i = 0; i < 3; i++) {
+      expect((await app.inject({ method: 'POST', url: '/webhooks/aws/rcs' })).statusCode).toBe(200)
+    }
   })
 
   it('não limita o /health', async () => {
