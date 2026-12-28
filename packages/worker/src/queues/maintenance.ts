@@ -46,18 +46,28 @@ export async function scheduleMaintenanceJobs(
     monthsAhead?: number
     /** Number of months to retain partitions (default: 12) */
     retentionMonths?: number
+    /** Days to keep sensitive messages (default: SENSITIVE_RETENTION_DAYS; unset keeps them) */
+    sensitiveRetentionDays?: number
   },
 ): Promise<void> {
   const {
     partitionMaintenanceCron = process.env.AUDIT_MAINTENANCE_CRON || '0 3 * * *', // 3:00 AM every day
     monthsAhead = parseInt(process.env.AUDIT_PARTITION_MONTHS_AHEAD || '3'),
     retentionMonths = parseInt(process.env.AUDIT_RETENTION_MONTHS || '12'),
+    // docker-compose sets unset variables to an empty string
+    sensitiveRetentionDays = process.env.SENSITIVE_RETENTION_DAYS
+      ? Number(process.env.SENSITIVE_RETENTION_DAYS)
+      : undefined,
   } = options ?? {}
+
+  if (sensitiveRetentionDays !== undefined && !(Number.isInteger(sensitiveRetentionDays) && sensitiveRetentionDays > 0)) {
+    throw new Error('SENSITIVE_RETENTION_DAYS must be a positive integer')
+  }
 
   // Remove existing repeatable jobs to avoid duplicates
   const existingJobs = await queue.getRepeatableJobs()
   for (const job of existingJobs) {
-    if (job.name === 'partition-maintenance') {
+    if (job.name === 'partition-maintenance' || job.name === 'sensitive-retention') {
       await queue.removeRepeatableByKey(job.key)
     }
   }
@@ -76,6 +86,13 @@ export async function scheduleMaintenanceJobs(
       },
       jobId: 'partition-maintenance-scheduled',
     },
+  )
+
+  if (sensitiveRetentionDays === undefined) return
+  await queue.add(
+    'sensitive-retention',
+    { type: 'sensitive-retention', sensitiveRetentionDays },
+    { repeat: { pattern: partitionMaintenanceCron }, jobId: 'sensitive-retention-scheduled' },
   )
 }
 

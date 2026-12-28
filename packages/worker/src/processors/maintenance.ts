@@ -1,13 +1,19 @@
 import { trace, SpanStatusCode } from '@opentelemetry/api'
 import type { DbClient, Logger } from '@maritaca/core'
-import { ensurePartitions, dropOldPartitions, getPartitionStats, isAuditLogsPartitioned } from '@maritaca/core'
+import {
+  deleteOldSensitiveMessages,
+  ensurePartitions,
+  dropOldPartitions,
+  getPartitionStats,
+  isAuditLogsPartitioned,
+} from '@maritaca/core'
 
 const tracer = trace.getTracer('maritaca-worker', '1.0')
 
 /**
  * Maintenance job types
  */
-export type MaintenanceJobType = 'partition-maintenance' | 'partition-stats'
+export type MaintenanceJobType = 'partition-maintenance' | 'partition-stats' | 'sensitive-retention'
 
 /**
  * Maintenance job data
@@ -18,6 +24,8 @@ export interface MaintenanceJobData {
   monthsAhead?: number
   /** Number of months to retain partitions (default: 12) */
   retentionMonths?: number
+  /** Days to keep sensitive messages (sensitive-retention only) */
+  sensitiveRetentionDays?: number
 }
 
 /**
@@ -27,6 +35,7 @@ export interface MaintenanceJobResult {
   type: MaintenanceJobType
   createdPartitions?: string[]
   droppedPartitions?: string[]
+  deletedMessages?: number
   stats?: {
     partitions: Array<{ name: string; rowCount: number; sizeBytes: number }>
     totalRows: number
@@ -40,6 +49,7 @@ export interface MaintenanceJobResult {
  * Handles:
  * - partition-maintenance: Create future partitions, drop old ones
  * - partition-stats: Get partition statistics (for monitoring)
+ * - sensitive-retention: Delete sensitive messages past their retention
  */
 export async function processMaintenanceJob(
   db: DbClient,
@@ -118,6 +128,16 @@ export async function processMaintenanceJob(
             type,
             stats,
           }
+        }
+
+        case 'sensitive-retention': {
+          // NaN when absent, which the function refuses
+          const deletedMessages = await deleteOldSensitiveMessages(db, jobData.sensitiveRetentionDays ?? NaN)
+          logger.info({ deleted: deletedMessages }, 'Deleted old sensitive messages')
+          span.setAttribute('messages.deleted', deletedMessages)
+          span.setStatus({ code: SpanStatusCode.OK })
+          span.end()
+          return { type, deletedMessages }
         }
 
         default:
