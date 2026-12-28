@@ -59,4 +59,58 @@ describe('Message Routes', () => {
       expect(Object.keys(issue).sort()).toEqual(['code', 'message', 'path'])
     }
   })
+
+  it('stores, answers and events only the redacted envelope of a sensitive message', async () => {
+    const stored: unknown[] = []
+    const jobs: any[] = []
+    const text = 'SENTINEL code 654321'
+    const db = {
+      insert: () => ({
+        values: (value: any) => {
+          stored.push(value)
+          const row = [{ id: 'm1', status: 'pending' }]
+          return Object.assign(Promise.resolve(), { onConflictDoNothing: () => ({ returning: async () => row }) })
+        },
+      }),
+    }
+    app = Fastify()
+    app.decorate('db', db as any)
+    app.decorate('queue', { add: async (...job: unknown[]) => void jobs.push(job) } as any)
+    app.decorateRequest('projectId', undefined)
+    app.addHook('onRequest', async (request) => {
+      request.projectId = 'project-1'
+    })
+    await app.register(messageRoutes)
+
+    const send = (extra: object) =>
+      app!.inject({
+        method: 'POST',
+        url: '/v1/messages',
+        payload: {
+          idempotencyKey: 'k1',
+          sender: { name: 'x' },
+          recipient: { sms: { phoneNumber: '+15005550006' } },
+          channels: ['sms'],
+          payload: { text },
+          ...extra,
+        },
+      })
+
+    const res = await send({ sensitive: true, expiresAt: '2030-01-01T00:00:00Z' })
+    expect(res.statusCode).toBe(201)
+    expect(res.json().sensitive).toBe(true)
+    expect(stored).toHaveLength(3)
+    // project_id is a Drizzle sql object with cycles: only the envelope and events matter here
+    const kept = JSON.stringify(stored.map(({ projectId: _projectId, ...row }: any) => row))
+    expect(kept).toContain('[redacted]')
+    expect(kept).not.toMatch(/SENTINEL|654321|5005550006/)
+    // The worker still needs the content, and the job is removed when it finishes
+    expect(jobs[0][1].envelope.payload.text).toBe(text)
+    expect(jobs[0][2]).toMatchObject({ removeOnComplete: true, removeOnFail: true })
+
+    const regular = await send({})
+    expect(regular.json()).not.toHaveProperty('sensitive')
+    expect((stored[3] as any).envelope.payload.text).toBe(text)
+    expect(jobs[1][2]).not.toHaveProperty('removeOnFail')
+  })
 })

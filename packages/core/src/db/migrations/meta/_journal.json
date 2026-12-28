@@ -57,6 +57,13 @@
       "when": 1768910250000,
       "tag": "0007_create_integrations",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1768910260000,
+      "tag": "0008_message_status_expired",
+      "breakpoints": true
     }
   ]
 }

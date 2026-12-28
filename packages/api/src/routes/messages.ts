@@ -84,6 +84,8 @@ export const messageRoutes: FastifyPluginAsync = async (fastify) => {
         messageId: result.messageId,
         status: result.status,
         channels: result.channels,
+        // Lets the client confirm that this server honors the field: older versions drop it silently
+        ...(envelope.sensitive && { sensitive: true }),
       })
     } catch (error: unknown) {
       if (isZodError(error)) {

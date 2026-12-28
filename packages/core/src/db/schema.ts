@@ -14,6 +14,7 @@ export const messageStatusEnum = pgEnum('message_status', [
   'delivered',
   'failed',
   'partially_delivered',
+  'expired',
 ])
 
 /**

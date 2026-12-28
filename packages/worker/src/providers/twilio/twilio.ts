@@ -16,6 +16,7 @@ import {
   recordProcessingDuration,
   recordProviderError,
   recordRateLimit,
+  REDACTED,
 } from '@maritaca/core'
 import twilioPkg from 'twilio'
 const { Twilio } = twilioPkg
@@ -314,8 +315,9 @@ export class TwilioProvider implements Provider {
           externalId: messageIds[0],
         }
       } catch (error: any) {
-        span.setStatus({ code: SpanStatusCode.ERROR, message: error.message })
-        span.recordException(error)
+        // Provider errors may quote the recipient or the text
+        span.setStatus({ code: SpanStatusCode.ERROR, message: options?.sensitive ? REDACTED : error.message })
+        if (!options?.sensitive) span.recordException(error)
         span.end()
 
         // Record metrics for the failed send

@@ -98,6 +98,13 @@ export async function enqueueMessage(
     jobOptions.delay = delay
   }
 
+  // The job is the only place holding the content of a sensitive message, so it
+  // goes away as soon as it finishes. Job options win over the worker's retention.
+  if (envelope.sensitive) {
+    jobOptions.removeOnComplete = true
+    jobOptions.removeOnFail = true
+  }
+
   // Create a job for each channel
   const jobs = envelope.channels.map((channel) =>
     queue.add(
