@@ -55,6 +55,8 @@ interface PreparedRcs {
   /** The caller asked for this fallback, so it cannot be skipped silently */
   fallbackRequired: boolean
   ttl?: number
+  /** Absolute deadline: neither the RCS nor the fallback SMS may arrive after it */
+  expiresAt?: Date
 }
 
 interface SendFailure {
@@ -163,6 +165,7 @@ export class AwsRcsProvider implements Provider {
       ...this.buildMessage(envelope),
       fallbackRequired: Boolean(rcs?.fallback),
       ttl: rcs?.ttl,
+      ...(envelope.expiresAt && { expiresAt: envelope.expiresAt }),
     }
     return { channel: 'rcs', data }
   }
@@ -232,9 +235,12 @@ export class AwsRcsProvider implements Provider {
           )
         }
 
+        const { ttl, fallbackInTime } = this.withinDeadline(data)
+        const useFallback = canFallBack && data.fallbackText !== undefined && fallbackInTime
+
         const results = await Promise.allSettled(
           data.phoneNumbers.map((phoneNumber) =>
-            this.sendToPhone(phoneNumber, sender, config, data, canFallBack, messageId),
+            this.sendToPhone(phoneNumber, sender, config, { ...data, ttl }, useFallback, messageId),
           ),
         )
         const messageIds = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
@@ -257,7 +263,7 @@ export class AwsRcsProvider implements Provider {
             sent: messageIds.length,
             failed: failures.length,
             messageIds,
-            fallback: canFallBack && data.fallbackText !== undefined,
+            fallback: useFallback,
             ...(failures.length > 0 ? { errors: failures.map((f) => f.code) } : {}),
           },
           externalId: messageIds[0],
@@ -283,6 +289,21 @@ export class AwsRcsProvider implements Provider {
         payload: response.success ? response.data : { error: response.error },
       },
     ]
+  }
+
+  /**
+   * Fit the send into `expiresAt`. AWS keeps trying RCS for the whole TTL and only
+   * then sends the SMS, so a TTL that reaches the deadline would deliver an
+   * expired SMS: the fallback is dropped unless the TTL ends before it.
+   */
+  private withinDeadline({ ttl, expiresAt }: PreparedRcs): { ttl?: number; fallbackInTime: boolean } {
+    if (!expiresAt) return { ttl, fallbackInTime: true }
+    // In the queue, expiresAt travels as an ISO string
+    const remaining = Math.max(1, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000))
+    return {
+      ttl: Math.min(ttl ?? remaining, remaining, RCS_LIMITS.ttl),
+      fallbackInTime: ttl !== undefined && ttl < remaining,
+    }
   }
 
   private phoneNumbers(envelope: Envelope): string[] {
@@ -357,7 +378,7 @@ export class AwsRcsProvider implements Provider {
     senderName: string,
     sender: RcsSender,
     data: PreparedRcs,
-    canFallBack: boolean,
+    useFallback: boolean,
     messageId: string | undefined,
   ): Promise<string> {
     const input: SendRcsMessageCommandInput = {
@@ -369,7 +390,7 @@ export class AwsRcsProvider implements Provider {
       // Comes back in the status events, so the webhook can find the message
       Context: messageId ? { maritacaMessageId: messageId } : undefined,
       FallbackConfiguration:
-        canFallBack && data.fallbackText !== undefined
+        useFallback
           ? {
               Channel: 'SMS',
               MessageBody: data.fallbackText,
