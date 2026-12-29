@@ -17,9 +17,12 @@ If anything in the account sends SMS through SNS, separate the two **before** yo
 
 | Option | Status |
 |--------|--------|
+| Send SMS through a pool that has no RCS agent | Tested: it stays SMS, even to a test device, with everything in one account and region. SNS cannot use a pool, so Maritaca does not support this yet |
 | Send SMS through Twilio (`SMS_PROVIDER=twilio`) | SMS no longer goes through AWS |
 | Keep the agent in another AWS account | The worker uses the same credentials for SES, SNS and RCS, so this needs a second Maritaca instance |
 | Create the agent in another region and set `AWS_RCS_REGION` | Not tested. Check it as below before you rely on it |
+
+A protect configuration that blocks RCS to the country did not help in our test: the message still went out as RCS.
 
 To check, send a message on the `sms` channel to a verified test device. It must arrive without the brand. In CloudWatch, namespace `AWS/SMSVoice`, the metric `NumberOfTextMessagePartsDelivered` with `OriginationIdentityType=RcsAgent` counts the SMS that went out through an agent.
 
