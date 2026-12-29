@@ -239,11 +239,13 @@ is the normal state.
 
 ### Label Values
 
-**Channels:** `email`, `sms`, `slack`, `telegram`, `push`, `web`, `whatsapp`
+**Channels:** `email`, `sms`, `rcs`, `slack`, `teams`, `telegram`, `push`, `web`, `whatsapp`
 
-**Providers:** `resend`, `ses`, `mock-email`, `sns-sms`, `sns-push`, `twilio-sms`, `twilio-whatsapp`, `slack`, `telegram`, `web-push`
+**Providers:** `resend`, `ses`, `mock-email`, `sns-sms`, `sns-push`, `twilio-sms`, `twilio-whatsapp`, `aws-rcs`, `slack`, `teams-workflows`, `telegram`, `web-push`
 
 **Status:** `success`, `error`
+
+For SMS, `success` means that the provider accepted the message. The spans of `sns-sms` have the attribute `sms.route`: `pool` when the SMS went through `AWS_SMS_POOL_ID`, or `account` when AWS chose the sender. In production, an `account` that you do not expect means that the variable was lost. AWS has the metrics of what happens after that: see the [delivery log and alarm](./aws-sns-sms.md#24-delivery-log-and-alarm).
 
 ---
 

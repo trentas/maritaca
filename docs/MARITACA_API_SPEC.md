@@ -114,7 +114,7 @@ On `rcs`, the deadline also limits what AWS does after accepting the message:
 
 - **email**: `subject`, `provider` (`resend` \| `ses` \| `mock`).
 - **slack**: `blocks` (array).
-- **sms**: `provider` (`sns` \| `twilio`), `messageType` (`Transactional` \| `Promotional`), `senderId` (max 11 characters).
+- **sms**: `provider` (`sns` \| `twilio`), `messageType` (`Transactional` \| `Promotional`), `senderId` (max 11 characters; ignored when the worker sends through a [pool](./aws-sns-sms.md#23-sending-through-a-pool)).
 - **rcs** (unknown fields are rejected):
   - `sender`: name of a sender registered for the project (`a-z`, `0-9`, `_`, `-`, up to 64 characters). Optional when the project has exactly one.
   - `ttl`: seconds AWS tries to deliver over RCS, 1 to 172800. When it expires, the SMS fallback is sent.
@@ -205,7 +205,7 @@ Returns a message, its events, attempts, and provider status (e.g. Resend delive
 }
 ```
 
-- **attempts**: Per-channel delivery attempts; `externalId` is the provider's id (e.g. Resend email id); `providerLastEvent` is updated via webhooks or on-demand fetch.
+- **attempts**: Per-channel delivery attempts; `externalId` is the provider's id (e.g. Resend email id); `providerLastEvent` is updated via webhooks or on-demand fetch. For SMS, a delivered attempt means that the provider accepted the message. What the carrier answered is in the provider's own log, under the same id ([AWS](./aws-sns-sms.md#24-delivery-log-and-alarm)).
 - **providerStatus**: Aggregated provider delivery status. When email is sent via Resend and status is known (webhook or on-demand), `providerStatus.email.resend.last_event` is set (e.g. `delivered`, `bounced`, `delivery_delayed`, `sent`, `failed`). When RCS is sent via AWS, `providerStatus.rcs.aws.last_event` is one of the values below; it needs the [webhook](#post-webhooksawsrcs), otherwise it stays `sent`.
 
 | RCS status | Meaning |

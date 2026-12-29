@@ -66,6 +66,25 @@ docker compose logs --tail 50 worker
 
 Para conferir a versão em execução, `/version` responde com `APP_VERSION` e `COMMIT_SHA`, injetados no build a partir da tag.
 
+## Variáveis que somem sem dar erro
+
+A maioria das variáveis, quando falta, derruba alguma coisa e alguém percebe. Estas não: o worker sobe, o health check passa e o comportamento muda calado. Ao recriar o `.env` ou o host, confira uma a uma.
+
+| Variável | O que acontece sem ela |
+|---|---|
+| `AWS_SMS_POOL_ID` | O SMS volta a sair pelo SNS. Se a conta AWS tiver um agente RCS, o SMS de um produto pode chegar com a marca de outro ([entenda](./aws-rcs.md#keep-rcs-apart-from-your-sms)) |
+| `AWS_SMS_CONFIGURATION_SET` | O SMS sai, mas não fica registro de entrega ([detalhes](./aws-sns-sms.md#24-delivery-log-and-alarm)) |
+| `SENSITIVE_RETENTION_DAYS` | As mensagens sensíveis deixam de ser apagadas |
+
+```bash
+docker compose exec -T worker printenv AWS_SMS_POOL_ID AWS_SMS_CONFIGURATION_SET SENSITIVE_RETENTION_DAYS
+```
+
+Devem aparecer as três linhas, se a instância usa as três. Duas regras evitam a surpresa:
+
+- **Mudou no `.env` do host, mude no gerenciador de segredos no mesmo dia.** Senão a variável some na próxima vez que o arquivo for gerado.
+- **Para aplicar, use `docker compose up -d worker`.** O `docker compose restart` mantém as variáveis antigas.
+
 ## Histórico: o deploy que ia para a máquina errada
 
 Até 2026-08-09 este workflow gerava o `.env` inteiro a partir do GitHub Environment e fazia SCP de um `docker-compose.prod.yml` deste repo para `vars.SSH_HOST` — que continuou apontando para a **máquina antiga** depois que a maritaca migrou para o host atual, em julho de 2026. Todo deploy a partir daí atualizou a máquina antiga, sem ninguém notar: o workflow terminava verde.

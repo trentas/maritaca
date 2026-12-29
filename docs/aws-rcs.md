@@ -6,27 +6,72 @@ RCS for Business is always sent by a brand, never by a person or a phone number.
 
 ## Keep RCS apart from your SMS
 
-> **Warning:** an active RCS agent can take over the SMS of its AWS account and region. AWS then delivers them as RCS, **under the agent's name and logo**, even for projects that only use the `sms` channel.
+> **Warning:** adding an RCS agent is a change to **every SMS of the AWS account and region**, not only to the project that will use RCS. An active agent can take over SMS sent through SNS. AWS then delivers them as RCS, **under the agent's name and logo**, even for projects that only use the `sms` channel.
 
-Without a pool, the `sms` channel through AWS SNS does not set an origination identity, so AWS chooses one, and it [tries an active RCS agent first](https://docs.aws.amazon.com/sms-voice/latest/userguide/rcs-send-message.html). Who is affected depends on the agent:
+This happened to us in production: an SMS of one product arrived with the name and logo of another. The request was right and nothing in Maritaca showed an error, because AWS makes the swap after it accepts the message. We only found out because someone looked at the phone.
 
-- **In testing**: its verified test devices. We saw this happen.
-- **Launched in a country**: by the AWS documentation, any phone that the agent reaches there. AWS also [does not use shared SMS routes as RCS fallback](https://docs.aws.amazon.com/sms-voice/latest/userguide/rcs-sms-fallback.html), so without a dedicated number or sender ID some messages may not arrive at all.
+**Why it happens:** without a pool, the `sms` channel through AWS SNS does not say who sends the message, so AWS chooses, and it [tries an active RCS agent first](https://docs.aws.amazon.com/sms-voice/latest/userguide/rcs-send-message.html). Who is affected depends on the agent:
 
-If anything in the account sends SMS through SNS, separate the two **before** you add a test device or launch the agent:
+| Agent | Who gets SMS under the wrong brand |
+|-------|------------------------------------|
+| In testing | Its verified test devices. We saw this happen |
+| Launched in a country | By the AWS documentation, any phone that the agent reaches there. AWS also [does not use shared SMS routes as RCS fallback](https://docs.aws.amazon.com/sms-voice/latest/userguide/rcs-sms-fallback.html), so without a dedicated number or sender ID some messages may not arrive at all |
 
-| Option | Status |
-|--------|--------|
-| Send SMS through a pool that has no RCS agent (`AWS_SMS_POOL_ID`) | Recommended. Tested: it stays SMS, even to a test device, with everything in one account and region. See [Sending through a pool](./aws-sns-sms.md#23-sending-through-a-pool) |
-| Send SMS through Twilio (`SMS_PROVIDER=twilio`) | SMS no longer goes through AWS |
-| Keep the agent in another AWS account | The worker uses the same credentials for SES, SNS and RCS, so this needs a second Maritaca instance |
-| Create the agent in another region and set `AWS_RCS_REGION` | Not tested. Check it as below before you rely on it |
+**What to do:** send SMS through a pool that has no RCS agent, with `AWS_SMS_POOL_ID`. RCS and SMS then work side by side in the same account and region, even on the same phone. See [Sending through a pool](./aws-sns-sms.md#23-sending-through-a-pool).
 
-A protect configuration that blocks RCS to the country did not help in our test: the message still went out as RCS.
+| Alternative | What we know |
+|-------------|--------------|
+| Send SMS through Twilio (`SMS_PROVIDER=twilio`) | Works, because SMS no longer goes through AWS |
+| Keep the agent in another AWS account | Works, but is not necessary. The worker uses the same credentials for SES, SNS and RCS, so it needs a second Maritaca instance |
+| Create the agent in another region and set `AWS_RCS_REGION` | Not tested |
+| Block RCS to the country with a protect configuration | **Does not work.** In our test the SMS still went out as RCS |
+| Go back to an older version of Maritaca, or stop using the `rcs` channel | **Does not work.** The agent is in the AWS account, not in Maritaca |
 
-To check, send a message on the `sms` channel to a verified test device. It must arrive without the brand. In CloudWatch, namespace `AWS/SMSVoice`, the metric `NumberOfTextMessagePartsDelivered` with `OriginationIdentityType=RcsAgent` counts the SMS that went out through an agent.
+### Before you add a test device or launch an agent
 
-If it is already happening, remove the test devices from the agent. Progress is in [#147](https://github.com/trentas/maritaca/issues/147).
+Anyone who sends SMS from the same account is affected, so check this even if your project does not use SMS:
+
+- [ ] Every system that sends SMS from this account and region uses a pool, including the ones that do not use Maritaca.
+- [ ] No pool used for SMS has an RCS agent in it.
+- [ ] The worker logs `"route":"pool"` when it sends an SMS.
+- [ ] `AWS_SMS_POOL_ID` is saved where your `.env` is generated from. Without it nothing fails, and the SMS go back to SNS.
+- [ ] The [alarm](./aws-sns-sms.md#24-delivery-log-and-alarm) for SMS sent by an RCS agent is on.
+
+Then **test on a phone that is a verified test device**, because it is the only one that shows the problem while the agent is in testing. Send one message on the `sms` channel, and one RCS message:
+
+- The SMS must arrive without the name and logo.
+- The RCS message must arrive with them.
+
+A test on any other phone always looks fine, and proves nothing. Do not launch the agent in a country before this test passes.
+
+### If SMS are already arriving under a brand
+
+1. **Contain it.** If the agent is in testing, remove its test devices. In our case the next SMS already went out as a normal SMS:
+
+   ```bash
+   aws pinpoint-sms-voice-v2 describe-verified-destination-numbers \
+     --query 'VerifiedDestinationNumbers[].[VerifiedDestinationNumberId,Status,RcsAgentId]' --output text
+   aws pinpoint-sms-voice-v2 delete-verified-destination-number \
+     --verified-destination-number-id vdn-a1b2c3d4
+   ```
+
+   If the agent is already launched, go straight to step 3.
+
+2. **Confirm the cause.** In CloudWatch, this metric counts the SMS that went out through an agent. With `Value=SharedRoute` it counts the ones that used the normal route:
+
+   ```bash
+   aws cloudwatch get-metric-statistics --namespace AWS/SMSVoice \
+     --metric-name NumberOfTextMessagePartsDelivered \
+     --dimensions Name=OriginationIdentityType,Value=RcsAgent \
+     --start-time 2026-01-31T00:00:00Z --end-time 2026-02-01T00:00:00Z \
+     --period 300 --statistics Sum \
+     --query 'sort_by(Datapoints,&Timestamp)[].[Timestamp,Sum]' --output text
+   ```
+
+3. **Fix it** by [sending through a pool](./aws-sns-sms.md#23-sending-through-a-pool). Give the permission first, or every SMS fails.
+4. **Prove it.** Add the test device again and repeat the test above. Without the test device, the problem is only hidden.
+
+The investigation, with the evidence, is in [#147](https://github.com/trentas/maritaca/issues/147).
 
 ## 1. Create the RCS agent
 
@@ -69,14 +114,16 @@ The testing registration is usually approved within minutes. Copy the agent id (
 
 ### Add your phone as a test device
 
-Until the agent is launched in a country, it only reaches test devices. From here on, SMS from the same account and region can reach this phone under the agent's brand: see [Keep RCS apart from your SMS](#keep-rcs-apart-from-your-sms).
+Until the agent is launched in a country, it only reaches test devices.
+
+> **Stop here if this account also sends SMS.** From this step on, they can reach this phone under the agent's brand. Go through the [checklist](#before-you-add-a-test-device-or-launch-an-agent) first.
 
 1. Open the agent and go to **Testing** → **RBM tester management** → **Add RBM tester**.
 2. Enter the number in E.164 format (`+5511999999999`) and choose **Send verification code**.
 3. Wait for an RCS message from **RBM Tester Management**. It can take up to 20 minutes.
 4. Tap **Make me a tester**.
 
-On an iPhone the invitation may be under **Filters** → **Unknown Senders**. If it does not arrive in 20 minutes, check that RCS and mobile data are on, remove the device and add it again.
+On an iPhone the invitation may be under **Filters** → **Unknown Senders**. If it does not arrive in 20 minutes, or the device stays in `PENDING`, check that RCS and mobile data are on, remove the device and add it again.
 
 ### Send a first message without Maritaca
 
@@ -102,7 +149,7 @@ If the message arrives, the agent, the phone and the permissions are fine, and a
 
 ### Launch in each country
 
-First make sure that [RCS is apart from your SMS](#keep-rcs-apart-from-your-sms). After the launch, the problem is no longer limited to test devices.
+> **Do the [checklist](#before-you-add-a-test-device-or-launch-an-agent) first, with its test on a real phone.** After the launch, a mistake is no longer limited to test devices: it can put your brand on the SMS of other products, or theirs on yours.
 
 When the test works, submit a **country launch registration** for each country. The form starts with the data of the testing registration, and asks for examples of the messages.
 
@@ -122,7 +169,7 @@ See [Launching RCS in Brazil](https://docs.aws.amazon.com/sms-voice/latest/userg
 
 ## 2. SMS fallback
 
-Fallback needs an SMS identity in the same AWS account and region that can send to the destination country: a phone number or a sender ID. Set it as the sender's `fallbackIdentity`, or put it in a pool with the agent and use the pool as `originationIdentity`.
+Fallback needs an SMS identity in the same AWS account and region that can send to the destination country: a phone number or a sender ID. Set it as the sender's `fallbackIdentity`, or put it in a pool with the agent and use the pool as `originationIdentity`. This must not be the pool in `AWS_SMS_POOL_ID`, or the agent takes over your SMS again.
 
 Not every country offers every kind of number. Check [SMS support by country](https://docs.aws.amazon.com/sms-voice/latest/userguide/phone-numbers-sms-by-country.html), and confirm with AWS Support which identity they accept as RCS fallback for the destination. For Brazil, the table lists only short codes as supported, and international sending as best effort.
 
@@ -272,4 +319,4 @@ await maritaca.messages.send({
 
 If the status never leaves `sent`, check that the sender has a `configurationSet`, that the SNS subscription is confirmed, and the API logs for `AWS RCS webhook`.
 
-If messages of the `sms` channel arrive with the brand of an RCS agent, see [Keep RCS apart from your SMS](#keep-rcs-apart-from-your-sms).
+If messages of the `sms` channel arrive with the brand of an RCS agent, see [If SMS are already arriving under a brand](#if-sms-are-already-arriving-under-a-brand).
