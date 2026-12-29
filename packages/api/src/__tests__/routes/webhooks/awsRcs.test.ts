@@ -5,6 +5,7 @@ import { awsRcsWebhookRoutes } from '../../../routes/webhooks/awsRcs.js'
 import { createAuthOnRequestHandler } from '../../../middleware/auth.js'
 import * as rcsEvents from '../../../services/rcsEvents.js'
 import { isSnsUrl, snsStringToSign, type SnsMessage } from '../../../services/snsMessage.js'
+import { CAPTURED_RCS_EVENTS } from '../../fixtures/rcsEvents.js'
 
 const TOPIC = 'arn:aws:sns:us-east-1:123456789012:maritaca-rcs'
 const CERT_URL = 'https://sns.us-east-1.amazonaws.com/SimpleNotificationService-abc.pem'
@@ -13,16 +14,7 @@ const SUBSCRIBE_URL = 'https://sns.us-east-1.amazonaws.com/?Action=ConfirmSubscr
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
 const PEM = publicKey.export({ type: 'spki', format: 'pem' }).toString()
 
-const EVENT = {
-  eventType: 'RCS_DELIVERED',
-  eventTimestamp: 1781661267660,
-  originationPhoneNumber: 'rcs-a1b2c3d4',
-  destinationPhoneNumber: '+5511999999999',
-  messageId: 'aws-1',
-  messageStatus: 'DELIVERED',
-  messageStatusDescription: 'Message has been accepted by phone',
-  context: { maritacaMessageId: 'msg-1' },
-}
+const EVENT = CAPTURED_RCS_EVENTS.RCS_DELIVERED
 
 function signed(overrides: Partial<SnsMessage> = {}, version: '1' | '2' = '2'): SnsMessage {
   const message: SnsMessage = {
@@ -81,14 +73,14 @@ describe('POST /webhooks/aws/rcs', () => {
     expect(record).toHaveBeenCalledExactlyOnceWith(
       {},
       {
-        externalId: 'aws-1',
-        messageId: 'msg-1',
+        externalId: EVENT.messageId,
+        messageId: 'msg-delivered',
         via: 'rcs',
         status: 'delivered',
         eventType: 'RCS_DELIVERED',
         awsStatus: 'DELIVERED',
         description: 'Message has been accepted by phone',
-        occurredAt: new Date(1781661267660),
+        occurredAt: new Date(EVENT.eventTimestamp),
       },
     )
   })
@@ -210,6 +202,26 @@ describe('isSnsUrl', () => {
 describe('parseRcsEvent', () => {
   const parse = (overrides: object) => rcsEvents.parseRcsEvent(JSON.stringify({ ...EVENT, ...overrides }))
   const sms = { eventType: 'TEXT_DELIVERED', originationPhoneNumber: '+15551234567' }
+
+  it.each([
+    ['RCS_DELIVERED', 'delivered', 'msg-delivered'],
+    ['RCS_READ', 'read', 'msg-delivered'],
+    ['RCS_TTL_EXPIRED', 'failed', 'msg-expired'],
+  ] as const)('reads the event captured from AWS: %s → %s', (type, status, messageId) => {
+    const captured = CAPTURED_RCS_EVENTS[type]
+    expect(rcsEvents.parseRcsEvent(JSON.stringify(captured))).toEqual({
+      externalId: captured.messageId,
+      messageId,
+      via: 'rcs',
+      status,
+      eventType: type,
+      awsStatus: captured.messageStatus,
+      description: captured.messageStatusDescription,
+      occurredAt: new Date(captured.eventTimestamp),
+    })
+  })
+
+  // Not captured yet: these follow the AWS documentation
 
   it.each([
     [{ messageStatus: 'PENDING' }, 'sent'],
