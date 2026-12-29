@@ -180,6 +180,8 @@ Set these in the **worker** environment (e.g. `.env` or your deployment config):
 | `AWS_ACCESS_KEY_ID` | No* | IAM access key ID. Omit when using IAM roles (e.g. EC2/ECS). |
 | `AWS_SECRET_ACCESS_KEY` | No* | IAM secret access key. Omit when using IAM roles. |
 | `SMS_PROVIDER` | No | `sns` (default) or `twilio`. Set to `sns` to use SNS explicitly. |
+| `AWS_SMS_POOL_ID` | With an RCS agent in the account | Sends through this pool instead of `sns:Publish`. See [2.3](#23-sending-through-a-pool). |
+| `AWS_SMS_CONFIGURATION_SET` | No | Configuration set for the delivery events of the pool. |
 
 \* Required when the worker is not running with an IAM role that grants the SNS permissions above.
 
@@ -240,7 +242,44 @@ Example with overrides:
 
 Phone numbers must be in **E.164** format (e.g. `+5511999999999`).
 
-### 2.3. Using Twilio instead of SNS
+### 2.3. Sending through a pool
+
+With `sns:Publish`, AWS chooses who sends the message from everything in the account. If the account has an active RCS agent, the SMS can arrive **as RCS, under the agent's brand** ([details](./aws-rcs.md#keep-rcs-apart-from-your-sms)). With a pool, only what is in it can send. Set one up before you add an RCS agent to the account.
+
+1. Create the pool. It needs one origination identity to exist. If you have a phone number or sender ID, use it. Otherwise a sender ID of a country that does not require registration is free, and is only used for that country:
+
+   ```bash
+   aws pinpoint-sms-voice-v2 request-sender-id \
+     --sender-id MYBRAND --iso-country-code PT --message-types TRANSACTIONAL
+   aws pinpoint-sms-voice-v2 create-pool \
+     --origination-identity MYBRAND --iso-country-code PT --message-type TRANSACTIONAL
+   ```
+
+2. Turn on shared routes, so that the pool also reaches countries where you have no identity of your own, as SNS does:
+
+   ```bash
+   aws pinpoint-sms-voice-v2 update-pool --pool-id pool-a1b2c3d4 --shared-routes-enabled
+   ```
+
+3. Allow the worker to use it, and set the pool in the **worker**:
+
+   ```json
+   { "Effect": "Allow", "Action": "sms-voice:SendTextMessage", "Resource": "*" }
+   ```
+
+   ```bash
+   AWS_SMS_POOL_ID=pool-a1b2c3d4
+   ```
+
+What changes with a pool:
+
+- **Never add an RCS agent to this pool.** AWS would try it first.
+- **Message type**: a pool sends one type. AWS refuses a `Promotional` message in a `TRANSACTIONAL` pool.
+- **`overrides.sms.senderId` is ignored**, with a warning in the log. Add the sender ID to the pool instead.
+- **No fallback to SNS**: if the pool refuses a message, it fails.
+- **Delivery logs**: the SNS delivery status logs do not cover these messages. To keep a record, create a configuration set with an event destination for `TEXT_ALL`, and set `AWS_SMS_CONFIGURATION_SET`. The events include the recipient's phone number.
+
+### 2.4. Using Twilio instead of SNS
 
 If you use **Twilio** for SMS instead of SNS, set:
 

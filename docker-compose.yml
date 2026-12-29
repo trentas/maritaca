@@ -94,6 +94,9 @@ services:
       AWS_RCS_REGION: ${AWS_RCS_REGION:-}
       # SMS
       SMS_PROVIDER: ${SMS_PROVIDER:-sns}
+      # Pool that sends the SMS, instead of letting AWS choose from the whole account
+      AWS_SMS_POOL_ID: ${AWS_SMS_POOL_ID:-}
+      AWS_SMS_CONFIGURATION_SET: ${AWS_SMS_CONFIGURATION_SET:-}
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
       TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
       TWILIO_SMS_FROM: ${TWILIO_SMS_FROM:-}
