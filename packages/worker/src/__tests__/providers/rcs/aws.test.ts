@@ -62,7 +62,9 @@ describe('AwsRcsProvider', () => {
     vi.clearAllMocks()
     mockSend.mockReset().mockResolvedValue({ MessageId: 'aws-1' })
     process.env = { ...originalEnv, AWS_REGION: 'us-east-1' }
-    delete process.env.AWS_RCS_REGION
+    for (const name of ['REGION', 'ACCESS_KEY_ID', 'SECRET_ACCESS_KEY']) delete process.env[`AWS_RCS_${name}`]
+    delete process.env.AWS_ACCESS_KEY_ID
+    delete process.env.AWS_SECRET_ACCESS_KEY
     provider = new AwsRcsProvider({ logger: logger as any })
   })
 
@@ -96,6 +98,53 @@ describe('AwsRcsProvider', () => {
       process.env.AWS_RCS_REGION = ''
       new AwsRcsProvider({ logger: logger as any })
       expect(lastConfig()).toMatchObject({ region: 'us-east-1' })
+    })
+
+    describe('credentials', () => {
+      const shared = { AWS_ACCESS_KEY_ID: 'shared-id', AWS_SECRET_ACCESS_KEY: 'shared-secret' }
+      const own = { AWS_RCS_ACCESS_KEY_ID: 'rcs-id', AWS_RCS_SECRET_ACCESS_KEY: 'rcs-secret' }
+      const create = (env: Record<string, string>, options = {}) => {
+        Object.assign(process.env, env)
+        vi.mocked(eumSdk.PinpointSMSVoiceV2Client).mockClear()
+        return new AwsRcsProvider({ logger: logger as any, ...options })
+      }
+
+      it('uses the RCS keys instead of the shared ones', () => {
+        create({ ...shared, ...own })
+        expect(lastConfig()).toEqual({
+          region: 'us-east-1',
+          credentials: { accessKeyId: 'rcs-id', secretAccessKey: 'rcs-secret' },
+        })
+      })
+
+      it('keeps using the shared keys when the RCS ones are unset or empty', () => {
+        const credentials = { accessKeyId: 'shared-id', secretAccessKey: 'shared-secret' }
+        create(shared)
+        expect(lastConfig()).toMatchObject({ credentials })
+        create({ ...shared, AWS_RCS_ACCESS_KEY_ID: '', AWS_RCS_SECRET_ACCESS_KEY: '' })
+        expect(lastConfig()).toMatchObject({ credentials })
+      })
+
+      it('leaves the credentials to the AWS SDK when there are no keys', () => {
+        create({})
+        expect(lastConfig()).toEqual({ region: 'us-east-1' })
+      })
+
+      it('lets explicit options win', () => {
+        create({ ...shared, ...own }, { accessKeyId: 'id', secretAccessKey: 'secret' })
+        expect(lastConfig()).toMatchObject({ credentials: { accessKeyId: 'id', secretAccessKey: 'secret' } })
+      })
+
+      it.each(['AWS_RCS_ACCESS_KEY_ID', 'AWS_RCS_SECRET_ACCESS_KEY'] as const)(
+        'refuses %s alone instead of using the shared keys',
+        (name) => {
+          const incomplete = create({ ...shared, [name]: own[name] })
+          expect(eumSdk.PinpointSMSVoiceV2Client).not.toHaveBeenCalled()
+          expect(() => incomplete.validate(envelope())).toThrow('Set both AWS_RCS_ACCESS_KEY_ID')
+          // The message is stored and logged, so it must not carry the key
+          expect(() => incomplete.validate(envelope())).not.toThrow(own[name])
+        },
+      )
     })
 
     it('fails validation without a region', () => {

@@ -39,9 +39,9 @@ export interface AwsRcsProviderOptions {
   logger?: Logger
   /** AWS region (defaults to AWS_RCS_REGION, then AWS_REGION) */
   region?: string
-  /** AWS access key ID (defaults to AWS_ACCESS_KEY_ID env var) */
+  /** AWS access key ID (defaults to AWS_RCS_ACCESS_KEY_ID, then AWS_ACCESS_KEY_ID) */
   accessKeyId?: string
-  /** AWS secret access key (defaults to AWS_SECRET_ACCESS_KEY env var) */
+  /** AWS secret access key (defaults to AWS_RCS_SECRET_ACCESS_KEY, then AWS_SECRET_ACCESS_KEY) */
   secretAccessKey?: string
 }
 
@@ -85,6 +85,11 @@ const AWS_ERROR_CODES: Record<string, string> = {
 
 const tracer = trace.getTracer('maritaca-aws-rcs-provider')
 
+/** A key pair only when both halves are there, so that pairs are never mixed */
+function keyPair(accessKeyId?: string, secretAccessKey?: string) {
+  return accessKeyId && secretAccessKey ? { accessKeyId, secretAccessKey } : undefined
+}
+
 /** Length in characters, not UTF-16 units, so an emoji counts as one */
 function textLength(text: string): number {
   return [...text].length
@@ -111,6 +116,8 @@ export class AwsRcsProvider implements Provider {
   name = PROVIDER_NAME
   private logger: Logger
   private client: InstanceType<typeof PinpointSMSVoiceV2Client> | null = null
+  /** Why there is no client; reported by `validate` */
+  private configError = 'AWS_RCS_REGION or AWS_REGION is required for the rcs channel'
 
   constructor(options?: AwsRcsProviderOptions) {
     this.logger = options?.logger ?? createSyncLogger({ serviceName: 'maritaca-aws-rcs-provider' })
@@ -123,12 +130,24 @@ export class AwsRcsProvider implements Provider {
       process.env.AWS_DEFAULT_REGION
     if (!region) return
 
-    const accessKeyId = options?.accessKeyId || process.env.AWS_ACCESS_KEY_ID
-    const secretAccessKey = options?.secretAccessKey || process.env.AWS_SECRET_ACCESS_KEY
-    this.client = new PinpointSMSVoiceV2Client({
-      region,
-      ...(accessKeyId && secretAccessKey ? { credentials: { accessKeyId, secretAccessKey } } : {}),
-    })
+    // RCS can have its own AWS account: an active agent takes over the SMS that
+    // the account sends through SNS, and they arrive under the agent's brand.
+    const {
+      AWS_RCS_ACCESS_KEY_ID: rcsKeyId,
+      AWS_RCS_SECRET_ACCESS_KEY: rcsSecret,
+      AWS_ACCESS_KEY_ID: sharedKeyId,
+      AWS_SECRET_ACCESS_KEY: sharedSecret,
+    } = process.env
+    const ownKeys = keyPair(options?.accessKeyId, options?.secretAccessKey) ?? keyPair(rcsKeyId, rcsSecret)
+
+    // Half a pair is a mistake. The shared keys may belong to another account, so do not use them instead.
+    if (!ownKeys && (rcsKeyId || rcsSecret)) {
+      this.configError = 'Set both AWS_RCS_ACCESS_KEY_ID and AWS_RCS_SECRET_ACCESS_KEY, or neither'
+      return
+    }
+
+    const credentials = ownKeys ?? keyPair(sharedKeyId, sharedSecret)
+    this.client = new PinpointSMSVoiceV2Client({ region, ...(credentials ? { credentials } : {}) })
   }
 
   /**
@@ -139,7 +158,7 @@ export class AwsRcsProvider implements Provider {
       throw new Error('At least one recipient must have an RCS phone number')
     }
     if (!this.client) {
-      throw new Error('AWS_RCS_REGION or AWS_REGION is required for the rcs channel')
+      throw new Error(this.configError)
     }
 
     const message = this.buildMessage(envelope).content.Content

@@ -17,8 +17,8 @@ If anything in the account sends SMS through SNS, separate the two **before** yo
 
 | Option | Status |
 |--------|--------|
+| Keep the agent in another AWS account | Recommended. Set `AWS_RCS_ACCESS_KEY_ID` and `AWS_RCS_SECRET_ACCESS_KEY` to keys of that account, and do every AWS step of this guide in it |
 | Send SMS through Twilio (`SMS_PROVIDER=twilio`) | SMS no longer goes through AWS |
-| Keep the agent in another AWS account | The worker uses the same credentials for SES, SNS and RCS, so this needs a second Maritaca instance |
 | Create the agent in another region and set `AWS_RCS_REGION` | Not tested. Check it as below before you rely on it |
 
 To check, send a message on the `sms` channel to a verified test device. It must arrive without the brand. In CloudWatch, namespace `AWS/SMSVoice`, the metric `NumberOfTextMessagePartsDelivered` with `OriginationIdentityType=RcsAgent` counts the SMS that went out through an agent.
@@ -197,7 +197,8 @@ Several topics can be listed, separated by commas. Events include the recipient'
 | `INTEGRATION_ENCRYPTION_KEY` | API and worker | Encrypts the senders. Must be the same in both |
 | `ADMIN_API_KEY` | API | Registers senders |
 | `AWS_RCS_REGION` | Worker | Region of the agents. Default: `AWS_REGION`, which [can affect your SMS](#keep-rcs-apart-from-your-sms) |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Worker | Omit when using an IAM role |
+| `AWS_RCS_ACCESS_KEY_ID`, `AWS_RCS_SECRET_ACCESS_KEY` | Worker | Keys for RCS only, to [keep the agent in another AWS account](#keep-rcs-apart-from-your-sms). Set both or neither |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Worker | Used when the RCS keys are not set. Omit when using an IAM role |
 | `AWS_RCS_EVENTS_TOPIC_ARN` | API | Topics accepted by the webhook |
 
 Register each agent in the project that may use it:

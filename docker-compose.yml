@@ -92,6 +92,9 @@ services:
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       # RCS (AWS End User Messaging; default: AWS_REGION)
       AWS_RCS_REGION: ${AWS_RCS_REGION:-}
+      # Keys of the AWS account of the RCS agents (default: the keys above)
+      AWS_RCS_ACCESS_KEY_ID: ${AWS_RCS_ACCESS_KEY_ID:-}
+      AWS_RCS_SECRET_ACCESS_KEY: ${AWS_RCS_SECRET_ACCESS_KEY:-}
       # SMS
       SMS_PROVIDER: ${SMS_PROVIDER:-sns}
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}

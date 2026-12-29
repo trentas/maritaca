@@ -613,6 +613,7 @@ All configuration is done via environment variables. See [.env.example](./.env.e
 | `INTEGRATION_ENCRYPTION_KEY` | For RCS | Encrypts the per-project senders (API and worker) |
 | `ADMIN_API_KEY` | For RCS | Registers senders (API) |
 | `AWS_RCS_REGION` | No | Region of the RCS agents (worker; default: `AWS_REGION`) |
+| `AWS_RCS_ACCESS_KEY_ID`, `AWS_RCS_SECRET_ACCESS_KEY` | Recommended with SMS through SNS | Keys of a separate AWS account for the RCS agents (worker; default: the shared AWS credentials) |
 | `AWS_RCS_EVENTS_TOPIC_ARN` | For delivery status | SNS topics allowed to post events, comma-separated (API) |
 
 ### WhatsApp

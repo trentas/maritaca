@@ -139,7 +139,8 @@ if (!result.ok) {
 
 **Environment Variables:**
 - `AWS_RCS_REGION` - Region of the RCS agents (default: `AWS_REGION`)
-- `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` - Omit when using an IAM role
+- `AWS_RCS_ACCESS_KEY_ID`, `AWS_RCS_SECRET_ACCESS_KEY` - Keys for RCS only, to keep the agents in another AWS account. Set both or neither
+- `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` - Used when the RCS keys are not set. Omit when using an IAM role
 
 ## OpenTelemetry Integration
 
