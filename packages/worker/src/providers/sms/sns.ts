@@ -19,7 +19,9 @@ import {
   REDACTED,
 } from '@maritaca/core'
 import snsSdk from '@aws-sdk/client-sns'
+import smsVoiceSdk from '@aws-sdk/client-pinpoint-sms-voice-v2'
 const { SNSClient, PublishCommand, GetSMSAttributesCommand } = snsSdk
+const { PinpointSMSVoiceV2Client, SendTextMessageCommand, DescribePoolsCommand } = smsVoiceSdk
 import { trace, SpanStatusCode } from '@opentelemetry/api'
 
 /**
@@ -33,6 +35,10 @@ export interface SnsSmsProviderOptions {
   accessKeyId?: string
   /** AWS secret access key (defaults to AWS_SECRET_ACCESS_KEY env var) */
   secretAccessKey?: string
+  /** Pool that sends the SMS, as an id or ARN (defaults to AWS_SMS_POOL_ID env var) */
+  poolId?: string
+  /** Configuration set for the delivery events of the pool (defaults to AWS_SMS_CONFIGURATION_SET env var) */
+  configurationSet?: string
 }
 
 /**
@@ -46,11 +52,20 @@ export interface HealthCheckResult {
 
 const tracer = trace.getTracer('maritaca-sns-sms-provider')
 
+/** A pool, as an id or ARN. Any other identity, such as an RCS agent, is refused */
+const POOL_ID = /^(arn:[\w-]+:sms-voice:[\w-]+:\d{12}:pool\/)?pool-[\w-]+$/
+
 /**
  * AWS SNS SMS provider implementation
  * 
  * Sends SMS messages via AWS SNS.
  * Supports Transactional (high priority) and Promotional message types.
+ *
+ * `sns:Publish` cannot say which identity sends the message, so AWS chooses one
+ * from the whole account, and an active RCS agent comes first: the SMS arrives as
+ * RCS, under the brand of the agent. With `AWS_SMS_POOL_ID` the message goes
+ * through that pool instead (AWS End User Messaging), and only what is in it can
+ * send. There is no fallback to SNS, because that would bring the problem back.
  * 
  * @see https://docs.aws.amazon.com/sns/latest/dg/sms_publish-to-phone.html
  * 
@@ -68,8 +83,12 @@ export class SnsSmsProvider implements Provider {
   channel = 'sms' as const
   name = 'sns-sms'
   private logger: Logger
-  private client: InstanceType<typeof SNSClient> | null
+  private client: InstanceType<typeof SNSClient> | null = null
+  /** Used instead of `client` when there is a pool */
+  private poolClient: InstanceType<typeof PinpointSMSVoiceV2Client> | null = null
   private region: string
+  private poolId?: string
+  private configurationSet?: string
 
   constructor(options?: SnsSmsProviderOptions) {
     this.logger = options?.logger ?? createSyncLogger({ serviceName: 'maritaca-sns-sms-provider' })
@@ -79,11 +98,11 @@ export class SnsSmsProvider implements Provider {
     const secretAccessKey = options?.secretAccessKey ?? process.env.AWS_SECRET_ACCESS_KEY
 
     this.region = region ?? ''
+    // `||`, not `??`: docker-compose passes unset variables as empty strings
+    this.poolId = options?.poolId || process.env.AWS_SMS_POOL_ID || undefined
+    this.configurationSet = options?.configurationSet || process.env.AWS_SMS_CONFIGURATION_SET || undefined
 
-    if (!region) {
-      this.client = null
-      return
-    }
+    if (!region) return
 
     const clientConfig: { region: string; credentials?: { accessKeyId: string; secretAccessKey: string } } = {
       region,
@@ -96,14 +115,21 @@ export class SnsSmsProvider implements Provider {
       }
     }
 
-    this.client = new SNSClient(clientConfig)
+    if (this.poolId) {
+      this.poolClient = new PinpointSMSVoiceV2Client(clientConfig)
+    } else {
+      this.client = new SNSClient(clientConfig)
+    }
   }
 
   private ensureConfigured(): void {
-    if (!this.client || !this.region) {
+    if (!this.region) {
       throw new Error(
         'AWS_REGION is required for SnsSmsProvider. Set the AWS_REGION environment variable or use another SMS provider (e.g. SMS_PROVIDER=twilio).',
       )
+    }
+    if (this.poolId && !POOL_ID.test(this.poolId)) {
+      throw new Error('AWS_SMS_POOL_ID must be the id or ARN of a pool (pool-…)')
     }
   }
 
@@ -164,7 +190,7 @@ export class SnsSmsProvider implements Provider {
    * Check if the provider is properly configured
    */
   async healthCheck(): Promise<HealthCheckResult> {
-    if (!this.region || !this.client) {
+    if (!this.region) {
       return {
         ok: false,
         error: 'AWS_REGION is not configured. Set AWS_REGION or use another SMS provider (e.g. SMS_PROVIDER=twilio).',
@@ -172,10 +198,21 @@ export class SnsSmsProvider implements Provider {
     }
 
     try {
+      if (this.poolClient) {
+        this.ensureConfigured()
+        const { Pools } = await this.poolClient.send(new DescribePoolsCommand({ PoolIds: [this.poolId!] }))
+        const status = Pools?.[0]?.Status
+        return {
+          ok: status === 'ACTIVE',
+          ...(status !== 'ACTIVE' && { error: `The SMS pool is not active (${status ?? 'not found'})` }),
+          details: { region: this.region, poolId: this.poolId, sharedRoutes: Pools?.[0]?.SharedRoutesEnabled },
+        }
+      }
+
       const command = new GetSMSAttributesCommand({
         attributes: ['DefaultSMSType'],
       })
-      const response = await this.client.send(command)
+      const response = await this.client!.send(command)
 
       return {
         ok: true,
@@ -213,6 +250,7 @@ export class SnsSmsProvider implements Provider {
       span.setAttribute('recipient_count', phoneNumbers.length)
       span.setAttribute('message_type', messageType)
       span.setAttribute('region', this.region)
+      span.setAttribute('sms.route', this.poolId ? 'pool' : 'account')
       if (messageId) span.setAttribute('message.id', messageId)
 
       try {
@@ -238,8 +276,8 @@ export class SnsSmsProvider implements Provider {
           recordMessageSent('sms', 'error')
           recordProviderError('sns-sms', errorCode)
           recordProcessingDuration('sms', 'sns-sms', Date.now() - startTime)
-          // Track rate limits (SNS uses Throttling exception)
-          if (errorCode === 'Throttling' || firstError.reason?.$metadata?.httpStatusCode === 429) {
+          // Track rate limits (Throttling in SNS, ThrottlingException in End User Messaging)
+          if (errorCode === 'Throttling' || errorCode === 'ThrottlingException' || firstError.reason?.$metadata?.httpStatusCode === 429) {
             recordRateLimit('sns-sms')
           }
 
@@ -311,10 +349,62 @@ export class SnsSmsProvider implements Provider {
         messageId,
         phoneNumber: maskPhone(phoneNumber),
         messageType,
+        route: this.poolId ? 'pool' : 'account',
       },
       '📱 [SNS SMS] Sending SMS',
     )
 
+    const externalId = this.poolClient
+      ? await this.sendThroughPool(phoneNumber, message, messageType, senderId, messageId)
+      : await this.publish(phoneNumber, message, messageType, senderId)
+
+    this.logger.info(
+      {
+        provider: 'sns-sms',
+        messageId,
+        externalId,
+      },
+      '📱 [SNS SMS] SMS sent successfully',
+    )
+
+    return externalId
+  }
+
+  /** `SendTextMessage` through the pool: AWS only considers the identities in it */
+  private async sendThroughPool(
+    phoneNumber: string,
+    message: string,
+    messageType: string,
+    senderId: string | undefined,
+    messageId: string | undefined,
+  ): Promise<string> {
+    if (senderId) {
+      // The request takes one identity. The pool wins, or the message could leave it
+      this.logger.warn(
+        { provider: 'sns-sms', messageId },
+        '📱 [SNS SMS] senderId ignored: add the sender ID to the pool in AWS_SMS_POOL_ID',
+      )
+    }
+
+    const response = await this.poolClient!.send(
+      new SendTextMessageCommand({
+        DestinationPhoneNumber: phoneNumber,
+        OriginationIdentity: this.poolId,
+        MessageBody: message,
+        MessageType: messageType === 'Promotional' ? 'PROMOTIONAL' : 'TRANSACTIONAL',
+        ...(this.configurationSet && { ConfigurationSetName: this.configurationSet }),
+      }),
+    )
+    return response.MessageId!
+  }
+
+  /** `sns:Publish`: AWS chooses the identity from the whole account */
+  private async publish(
+    phoneNumber: string,
+    message: string,
+    messageType: string,
+    senderId: string | undefined,
+  ): Promise<string> {
     const messageAttributes: Record<string, any> = {
       'AWS.SNS.SMS.SMSType': {
         DataType: 'String',
@@ -329,27 +419,13 @@ export class SnsSmsProvider implements Provider {
       }
     }
 
-    if (!this.client) {
-      throw new Error('SNS client is not configured (missing AWS_REGION)')
-    }
-
     const command = new PublishCommand({
       PhoneNumber: phoneNumber,
       Message: message,
       MessageAttributes: messageAttributes,
     })
 
-    const response = await this.client.send(command)
-
-    this.logger.info(
-      {
-        provider: 'sns-sms',
-        messageId,
-        externalId: response.MessageId,
-      },
-      '📱 [SNS SMS] SMS sent successfully',
-    )
-
+    const response = await this.client!.send(command)
     return response.MessageId!
   }
 

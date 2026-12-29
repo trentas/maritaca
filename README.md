@@ -602,6 +602,8 @@ All configuration is done via environment variables. See [.env.example](./.env.e
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `SMS_PROVIDER` | No | `sns` or `twilio` (default: `sns`) |
+| `AWS_SMS_POOL_ID` | With an RCS agent in the account | Pool that sends the SMS of the `sns` provider. See [docs/aws-sns-sms.md](docs/aws-sns-sms.md#23-sending-through-a-pool) |
+| `AWS_SMS_CONFIGURATION_SET` | No | Configuration set for the delivery events of the pool |
 | `TWILIO_ACCOUNT_SID` | For Twilio | Twilio account SID |
 | `TWILIO_AUTH_TOKEN` | For Twilio | Twilio auth token |
 | `TWILIO_SMS_FROM` | For Twilio | Sender phone number (E.164) |

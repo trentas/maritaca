@@ -8,7 +8,7 @@ RCS for Business is always sent by a brand, never by a person or a phone number.
 
 > **Warning:** an active RCS agent can take over the SMS of its AWS account and region. AWS then delivers them as RCS, **under the agent's name and logo**, even for projects that only use the `sms` channel.
 
-The `sms` channel through AWS SNS does not set an origination identity, so AWS chooses one, and it [tries an active RCS agent first](https://docs.aws.amazon.com/sms-voice/latest/userguide/rcs-send-message.html). Who is affected depends on the agent:
+Without a pool, the `sms` channel through AWS SNS does not set an origination identity, so AWS chooses one, and it [tries an active RCS agent first](https://docs.aws.amazon.com/sms-voice/latest/userguide/rcs-send-message.html). Who is affected depends on the agent:
 
 - **In testing**: its verified test devices. We saw this happen.
 - **Launched in a country**: by the AWS documentation, any phone that the agent reaches there. AWS also [does not use shared SMS routes as RCS fallback](https://docs.aws.amazon.com/sms-voice/latest/userguide/rcs-sms-fallback.html), so without a dedicated number or sender ID some messages may not arrive at all.
@@ -17,7 +17,7 @@ If anything in the account sends SMS through SNS, separate the two **before** yo
 
 | Option | Status |
 |--------|--------|
-| Send SMS through a pool that has no RCS agent | Tested: it stays SMS, even to a test device, with everything in one account and region. SNS cannot use a pool, so Maritaca does not support this yet |
+| Send SMS through a pool that has no RCS agent (`AWS_SMS_POOL_ID`) | Recommended. Tested: it stays SMS, even to a test device, with everything in one account and region. See [Sending through a pool](./aws-sns-sms.md#23-sending-through-a-pool) |
 | Send SMS through Twilio (`SMS_PROVIDER=twilio`) | SMS no longer goes through AWS |
 | Keep the agent in another AWS account | The worker uses the same credentials for SES, SNS and RCS, so this needs a second Maritaca instance |
 | Create the agent in another region and set `AWS_RCS_REGION` | Not tested. Check it as below before you rely on it |
