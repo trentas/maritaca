@@ -6,6 +6,9 @@ packages:
 # keeps 5.10.1, producing two distinct `Redis` types and a type error.
 overrides:
   ioredis: 5.10.1
+  # bullmq 5 pins semver to an exact version, so Dependabot cannot raise it
+  # (GHSA-rfgr-cjwv-66j6). Not needed after bullmq 6.
+  'semver@>=7.0.0 <7.8.6': ^7.8.6
 allowBuilds:
   bcrypt: true
   esbuild: true
