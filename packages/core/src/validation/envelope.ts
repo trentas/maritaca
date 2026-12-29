@@ -220,7 +220,7 @@ export const rcsOverridesSchema = z
       .string()
       .regex(RCS_SENDER_NAME_PATTERN, 'RCS sender name must use only a-z, 0-9, "_" and "-" (up to 64 characters)')
       .optional(),
-    ttl: z.number().int().min(1).max(RCS_LIMITS.ttl).optional(),
+    ttl: z.number().int().min(RCS_LIMITS.ttlMin).max(RCS_LIMITS.ttl).optional(),
     fallback: z
       .union([z.literal(false), z.strictObject({ text: z.string().min(1).max(RCS_LIMITS.fallbackText).optional() })])
       .optional(),

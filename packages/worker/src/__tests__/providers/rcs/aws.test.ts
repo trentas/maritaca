@@ -291,10 +291,17 @@ describe('AwsRcsProvider', () => {
     })
 
     it('stays within what AWS accepts', async () => {
-      await send(envelope(undefined, inSeconds(0.4)))
+      await send(envelope(undefined, inSeconds(25)))
       await send(envelope(undefined, inSeconds(400_000)))
-      expect(sentInput(0).TimeToLive).toBe(1)
-      expect(sentInput(1).TimeToLive).toBe(172800)
+      expect(sentInput(0).TimeToLive).toBe(25)
+      expect(sentInput(1).TimeToLive).toBe(100_800)
+    })
+
+    it.each([24.9, 0.4])('does not call AWS with %s seconds left, which it would refuse', async (seconds) => {
+      const result = await send(envelope({ ttl: 60 }, inSeconds(seconds)))
+      expect(mockSend).not.toHaveBeenCalled()
+      expect(result).toMatchObject({ success: false, error: { code: 'RCS_INVALID_REQUEST' } })
+      expect(result.error?.message).toContain('expiresAt')
     })
   })
 

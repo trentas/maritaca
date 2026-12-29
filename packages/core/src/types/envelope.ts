@@ -294,7 +294,7 @@ export interface ChannelOverrides {
      */
     sender?: string
     /**
-     * Seconds to try RCS before giving up (1 to 172800). When it expires, the
+     * Seconds to try RCS before giving up (25 to 100800). When it expires, the
      * SMS fallback is sent. Never goes past the envelope's `expiresAt`.
      */
     ttl?: number

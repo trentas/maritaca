@@ -366,7 +366,7 @@ Each brand sends as its own RCS agent. An admin registers the agents of a projec
 | Override | Description |
 |----------|-------------|
 | `sender` | Name of a registered sender |
-| `ttl` | Seconds to try RCS before falling back (1 to 172800) |
+| `ttl` | Seconds to try RCS before falling back (25 to 100800) |
 | `fallback` | `false` to turn SMS fallback off, or `{ "text": "..." }` to write the SMS yourself |
 | `mediaUrl` | `https` image or video; sends a card |
 | `card` | `title`, `description`, `orientation` (`vertical` or `horizontal`); sends a card |
