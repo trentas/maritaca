@@ -38,6 +38,10 @@ describe('RCS envelope validation', () => {
     expect(result.data?.overrides?.rcs).toEqual(rcs)
   })
 
+  it.each([25, 100_800])('accepts a ttl of %s seconds, a limit of AWS', (ttl) => {
+    expect(validate({ ttl }).success).toBe(true)
+  })
+
   it('accepts fallback: false', () => {
     expect(validate({ fallback: false }).success).toBe(true)
   })
@@ -47,8 +51,8 @@ describe('RCS envelope validation', () => {
     ['a misspelled option', { sendr: 'login' }],
     ['fallback: true', { fallback: true }],
     ['a fallback text over 1600 characters', { fallback: { text: 'a'.repeat(1601) } }],
-    ['ttl 0', { ttl: 0 }],
-    ['ttl over 48 hours', { ttl: 172_801 }],
+    ['ttl under 25 seconds', { ttl: 24 }],
+    ['ttl over 28 hours', { ttl: 100_801 }],
     ['http media', { mediaUrl: 'http://example.com/a.png' }],
     ['s3 media', { mediaUrl: 's3://bucket/a.png' }],
     ['an http button', { suggestions: [{ ...link, url: 'http://example.com' }] }],

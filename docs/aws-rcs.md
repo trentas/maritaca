@@ -194,6 +194,8 @@ To restrict `Resource`, list the ARNs of every agent, pool, phone number, sender
 
 Without this step messages are sent, but their status stays `sent`.
 
+> **SNS needs a public HTTPS address.** An instance without one does not receive the events, so the status of its messages stays `sent`. You can still see them outside Maritaca: add a second event destination to the configuration set, such as CloudWatch Logs.
+
 1. Create a **standard** SNS topic, and let AWS End User Messaging publish to it with this statement in the topic's access policy:
 
    ```json
@@ -302,6 +304,21 @@ await maritaca.messages.send({
 - Send one message per recipient when you need the status of each one. With several, `last_event` follows only the recipient in `externalId`.
 - Some carriers only confirm that they accepted the SMS. The status then stays `fallback_sent`.
 
+### What AWS sends
+
+Captured in December 2026, with a testing agent and a phone in Brazil:
+
+| What happened | Event | Maritaca status |
+|---------------|-------|-----------------|
+| The phone received the message | `RCS_DELIVERED`, a few seconds after the send | `delivered` |
+| The person opened it | `RCS_READ` | `read` |
+| The phone was offline until the `ttl` ended | `RCS_TTL_EXPIRED`, exactly when it ended | `failed` |
+
+- The expired message did not reach the phone when it came back online.
+- `RCS_DELIVERED` already has `isFinal: true`, and `RCS_READ` can come much later. Do not stop listening at the first final event.
+- The AWS documentation describes an expired message as `TTL_EXPIRATION_REVOKED`. What came was `TTL_EXPIRED`. Maritaca treats both as `failed`.
+- The SMS fallback was not tested: its events follow the AWS documentation.
+
 ## Troubleshooting
 
 | Error code | Cause |
@@ -310,10 +327,10 @@ await maritaca.messages.send({
 | `RCS_SENDER_REQUIRED` | The project has several senders and the message does not say which |
 | `RCS_SENDER_INVALID` | The stored sender cannot be read. Register it again |
 | `RCS_FALLBACK_UNAVAILABLE` | `fallback.text` was set, but the sender has no SMS identity |
-| `RCS_INVALID_REQUEST` | AWS refused a field, or the fallback text is too long |
+| `RCS_INVALID_REQUEST` | AWS refused a field, the fallback text is too long, or less than 25 seconds were left until `expiresAt` |
 | `RCS_ACCESS_DENIED` | Missing `sms-voice:SendRcsMessage`, or wrong credentials |
 | `RCS_RESOURCE_NOT_FOUND` | Agent, pool, number or configuration set not found. Check the region |
-| `RCS_CONFLICT` | AWS refused the message in its current state, e.g. the number opted out or the agent is not live in that country |
+| `RCS_CONFLICT` | AWS refused the message in its current state, e.g. the number opted out, the agent is not live in that country, or a testing agent was used with a phone that is not a test device (`DESTINATION_PHONE_NUMBER_NOT_VERIFIED`) |
 | `RCS_QUOTA_EXCEEDED` | Spend limit or quota of the AWS account |
 | `RCS_RATE_LIMITED`, `RCS_PROVIDER_ERROR` | Temporary. Maritaca retries |
 

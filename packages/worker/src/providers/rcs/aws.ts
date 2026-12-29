@@ -236,6 +236,18 @@ export class AwsRcsProvider implements Provider {
         }
 
         const { ttl, fallbackInTime } = this.withinDeadline(data)
+        // AWS would refuse it anyway, with an error that does not mention the deadline
+        if (ttl !== undefined && ttl < RCS_LIMITS.ttlMin) {
+          return fail(
+            {
+              code: 'RCS_INVALID_REQUEST',
+              message:
+                `AWS needs at least ${RCS_LIMITS.ttlMin} seconds to deliver over RCS and this message has ${ttl}; ` +
+                'set a later expiresAt or a longer overrides.rcs.ttl',
+            },
+            sender,
+          )
+        }
         const useFallback = canFallBack && data.fallbackText !== undefined && fallbackInTime
 
         const results = await Promise.allSettled(

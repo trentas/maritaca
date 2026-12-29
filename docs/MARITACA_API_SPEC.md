@@ -75,7 +75,8 @@ The `201` response carries `sensitive: true` when the server honors the field. S
 
 On `rcs`, the deadline also limits what AWS does after accepting the message:
 
-- `overrides.rcs.ttl` is shortened to the time left, so AWS stops trying at `expiresAt`.
+- `overrides.rcs.ttl` is shortened to the time left, so AWS stops trying at `expiresAt`, or after 28 hours if that comes first.
+- With less than 25 seconds left, the message fails with `RCS_INVALID_REQUEST`: AWS does not accept a shorter `ttl`.
 - AWS sends the SMS fallback when the `ttl` ends. To keep an expired SMS from going out, the fallback is used only when `ttl` is set and ends before `expiresAt`. For a code valid for 5 minutes, `ttl: 60` leaves 4 minutes for the SMS.
 - `overrides.rcs.fallback` as an object requires `ttl` when `expiresAt` is set. On a late retry with less time left than `ttl`, only the RCS is sent.
 
@@ -117,7 +118,7 @@ On `rcs`, the deadline also limits what AWS does after accepting the message:
 - **sms**: `provider` (`sns` \| `twilio`), `messageType` (`Transactional` \| `Promotional`), `senderId` (max 11 characters; ignored when the worker sends through a [pool](./aws-sns-sms.md#23-sending-through-a-pool)).
 - **rcs** (unknown fields are rejected):
   - `sender`: name of a sender registered for the project (`a-z`, `0-9`, `_`, `-`, up to 64 characters). Optional when the project has exactly one.
-  - `ttl`: seconds AWS tries to deliver over RCS, 1 to 172800. When it expires, the SMS fallback is sent.
+  - `ttl`: seconds AWS tries to deliver over RCS, 25 to 100800 (28 hours). When it expires, the SMS fallback is sent.
   - `fallback`: `false` turns SMS fallback off; `{ "text": "..." }` sets the SMS text (at most 1600 characters). By default the SMS is `title: text` plus the URLs of the buttons, when the sender has an SMS identity.
   - `mediaUrl`: `https` URL of an image or video. The message is sent as a card.
   - `card`: `title` (default `payload.title`), `description` (default `payload.text`), `orientation` (`vertical` \| `horizontal`; default `vertical`). The message is sent as a card.
@@ -207,6 +208,8 @@ Returns a message, its events, attempts, and provider status (e.g. Resend delive
 
 - **attempts**: Per-channel delivery attempts; `externalId` is the provider's id (e.g. Resend email id); `providerLastEvent` is updated via webhooks or on-demand fetch. For SMS, a delivered attempt means that the provider accepted the message. What the carrier answered is in the provider's own log, under the same id ([AWS](./aws-sns-sms.md#24-delivery-log-and-alarm)).
 - **providerStatus**: Aggregated provider delivery status. When email is sent via Resend and status is known (webhook or on-demand), `providerStatus.email.resend.last_event` is set (e.g. `delivered`, `bounced`, `delivery_delayed`, `sent`, `failed`). When RCS is sent via AWS, `providerStatus.rcs.aws.last_event` is one of the values below; it needs the [webhook](#post-webhooksawsrcs), otherwise it stays `sent`.
+
+On `rcs`, the message's own `status: delivered` means that AWS **accepted** it, not that the phone received it. It does not change when the events arrive. To know whether the person got the message, read `providerStatus.rcs.aws.last_event`. If it is still `sent`, the delivery is unknown.
 
 | RCS status | Meaning |
 |------------|---------|
