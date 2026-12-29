@@ -133,6 +133,21 @@ if (!result.ok) {
 }
 ```
 
+## SMS
+
+`SnsSmsProvider` (`sms/sns.ts`) sends through a pool of AWS End User Messaging (`SendTextMessage`) when `AWS_SMS_POOL_ID` is set, and through `sns:Publish` when it is not. `sns:Publish` cannot say who sends the message, so AWS chooses, and an RCS agent in the account can take the SMS over under its brand.
+
+When you change this provider, keep these two rules:
+
+- **Never fall back from the pool to SNS.** A failed SMS can be seen and retried. An SMS under the wrong brand cannot be undone.
+- **Never replace the pool with another identity**, such as `overrides.sms.senderId`. The message could leave the pool.
+
+**Environment Variables:**
+- `AWS_REGION` - Region of SNS and of the pool
+- `AWS_SMS_POOL_ID` - Pool that sends the SMS. See [docs/aws-sns-sms.md](../../../../docs/aws-sns-sms.md#23-sending-through-a-pool)
+- `AWS_SMS_CONFIGURATION_SET` - Records the delivery of the SMS sent through the pool
+- `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` - Omit when using an IAM role
+
 ## RCS
 
 `AwsRcsProvider` (`rcs/aws.ts`) sends through AWS End User Messaging (`SendRcsMessage`). It has no sender of its own: `send()` receives the project's senders as `credentials` and uses the one named in `overrides.rcs.sender`. SMS fallback is part of the same AWS request. See [docs/aws-rcs.md](../../../../docs/aws-rcs.md).

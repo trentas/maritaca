@@ -312,6 +312,8 @@ Persist the `channelId` and deliver by ID to stay immune to channel renames. Req
 
 Set `SMS_PROVIDER` or override per-message via `overrides.sms.provider`.
 
+In production with AWS, set `AWS_SMS_POOL_ID` too. Without a pool, AWS chooses who sends each SMS from everything in the account, and an RCS agent added later can put **its brand on your SMS**. Setup, delivery log and alarm: [docs/aws-sns-sms.md](./docs/aws-sns-sms.md).
+
 ### WhatsApp
 
 Uses Twilio WhatsApp Business API.
@@ -348,6 +350,8 @@ Required: `TELEGRAM_BOT_TOKEN`
 ### RCS
 
 Branded messages in the phone's native messaging app (verified name and logo, cards, buttons, read receipts) through **AWS End User Messaging**, with SMS fallback done by AWS. Full setup: [docs/aws-rcs.md](./docs/aws-rcs.md).
+
+> **Before you create an RCS agent**, move the SMS of the AWS account to a pool. An active agent can take over SMS sent through SNS and deliver them under its own brand, even for projects that do not use RCS. See [Keep RCS apart from your SMS](./docs/aws-rcs.md#keep-rcs-apart-from-your-sms).
 
 Each brand sends as its own RCS agent. An admin registers the agents of a project under a name, and the project picks one with `overrides.rcs.sender` (optional when it has only one). An unknown name fails: a message never goes out under another brand.
 
@@ -602,8 +606,8 @@ All configuration is done via environment variables. See [.env.example](./.env.e
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `SMS_PROVIDER` | No | `sns` or `twilio` (default: `sns`) |
-| `AWS_SMS_POOL_ID` | With an RCS agent in the account | Pool that sends the SMS of the `sns` provider. See [docs/aws-sns-sms.md](docs/aws-sns-sms.md#23-sending-through-a-pool) |
-| `AWS_SMS_CONFIGURATION_SET` | No | Configuration set for the delivery events of the pool |
+| `AWS_SMS_POOL_ID` | With an RCS agent in the account | Pool that sends the SMS of the `sns` provider. Recommended in production. See [docs/aws-sns-sms.md](docs/aws-sns-sms.md#23-sending-through-a-pool) |
+| `AWS_SMS_CONFIGURATION_SET` | No | Configuration set that records the delivery of the SMS sent through the pool. See [docs/aws-sns-sms.md](docs/aws-sns-sms.md#24-delivery-log-and-alarm) |
 | `TWILIO_ACCOUNT_SID` | For Twilio | Twilio account SID |
 | `TWILIO_AUTH_TOKEN` | For Twilio | Twilio auth token |
 | `TWILIO_SMS_FROM` | For Twilio | Sender phone number (E.164) |
